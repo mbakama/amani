@@ -30,7 +30,7 @@ export class UsersController {
   @UseGuards(JwtAuthGuard)
   @Get('me')
   getMe(@Req() req: { user: { id: string } }) {
-    return this.usersService.getPublicProfile(req.user.id);
+    return this.usersService.getOwnProfile(req.user.id);
   }
 
   @UseGuards(JwtAuthGuard)

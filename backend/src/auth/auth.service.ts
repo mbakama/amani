@@ -67,24 +67,17 @@ export class AuthService {
 
   /**
    * Demande de reset. Reponse toujours generique (anti-enumeration).
-   * Sans SMTP : on renvoie resetToken pour que le front ouvre le formulaire.
+   * Sans SMTP : le lien n'apparait que dans les logs serveur, jamais dans la reponse.
    */
   async forgotPassword(email: string) {
     const generic = {
       message:
-        'Si un compte existe pour cet email, tu peux reinitialiser ton mot de passe.',
+        "Demande enregistree. Si un compte existe pour cet email, contacte l'administrateur Amani pour recevoir ton lien (valide 1 h).",
     };
 
     const user = await this.usersService.findByEmail(email.trim());
-    if (!user) return generic;
-
-    if (!user.passwordHash) {
-      return {
-        message:
-          'Ce compte utilise Google. Connecte-toi avec Google, ou contacte un administrateur.',
-        googleOnly: true as const,
-      };
-    }
+    // Compte inconnu ou Google uniquement : meme reponse, rien a reinitialiser
+    if (!user?.passwordHash) return generic;
 
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = this.hashResetToken(rawToken);
@@ -95,12 +88,7 @@ export class AuthService {
     const resetUrl = `${frontendUrl}/reinitialiser-mot-de-passe?token=${rawToken}`;
     this.logger.log(`Reset password pour ${user.email} : ${resetUrl}`);
 
-    // Pas d'email pour le moment : on renvoie le lien a cliquer
-    return {
-      message: 'Utilise le lien ci-dessous pour choisir un nouveau mot de passe (valide 1 h).',
-      resetToken: rawToken,
-      resetUrl,
-    };
+    return generic;
   }
 
   async resetPassword(token: string, newPassword: string) {

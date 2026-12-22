@@ -13,6 +13,7 @@ Plateforme de partage artistique pour les musiciens, slameurs et poetes baha'is 
 
     cd backend
     cp .env.example .env   # DATABASE_*, JWT_SECRET, GOOGLE_CLIENT_ID (optionnel)
+    openssl rand -hex 32   # a coller dans JWT_SECRET : l'API refuse de demarrer sans
     npm install
     npm run start:dev      # API sur http://localhost:3001
 
@@ -58,6 +59,12 @@ Dans `backend/.env` :
 
 Au demarrage de l'API, le compte est cree (ou mis a jour) avec le role `admin`.
 Connecte-toi ensuite sur `/profil/moi`, puis ouvre `/admin`.
+
+### Mot de passe oublie
+
+Aucun email n'est envoye pour le moment. Apres une demande sur `/mot-de-passe-oublie`, le lien
+(valable 1 h) apparait uniquement dans les logs de l'API : verifie l'identite de la personne
+avant de le lui transmettre.
 
 ## Prochaines etapes suggerees
 

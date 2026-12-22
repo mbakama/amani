@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { User, UserRole, VerificationStatus } from './entities/user.entity';
+import { ModerationStatus } from '../works/entities/work.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ActivityService } from '../activity/activity.service';
@@ -17,6 +18,21 @@ export type PublicUser = Omit<
   User,
   'passwordHash' | 'passwordResetToken' | 'passwordResetExpires'
 >;
+
+/** Seuls champs visibles sans compte : ni email, ni reference communautaire, ni secrets. */
+export function toArtistCard(user: User) {
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    role: user.role,
+    city: user.city,
+    discipline: user.discipline,
+    bio: user.bio,
+    avatarUrl: user.avatarUrl,
+    verificationStatus: user.verificationStatus,
+    createdAt: user.createdAt,
+  };
+}
 
 @Injectable()
 export class UsersService {
@@ -100,7 +116,18 @@ export class UsersService {
     return this.usersRepo.findOne({ where: { id }, relations: ['works'] });
   }
 
-  async getPublicProfile(id: string): Promise<PublicUser> {
+  /** Profil visible par tous : oeuvres publiees uniquement. */
+  async getPublicProfile(id: string) {
+    const user = await this.findOne(id);
+    if (!user) throw new NotFoundException('Utilisateur introuvable');
+    return {
+      ...toArtistCard(user),
+      works: user.works.filter((w) => w.moderationStatus === ModerationStatus.PUBLISHED),
+    };
+  }
+
+  /** Profil complet, reserve a son proprietaire. */
+  async getOwnProfile(id: string): Promise<PublicUser> {
     const user = await this.findOne(id);
     if (!user) throw new NotFoundException('Utilisateur introuvable');
     return this.toPublic(user);
@@ -227,7 +254,7 @@ export class UsersService {
         verificationStatus: VerificationStatus.VERIFIED,
         ...(city ? { city } : {}),
       },
-    }).then((users) => users.map((u) => this.toPublic(u)));
+    }).then((users) => users.map(toArtistCard));
   }
 
   toPublic(user: User): PublicUser {
