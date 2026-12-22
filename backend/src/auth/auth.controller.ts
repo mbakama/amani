@@ -1,10 +1,11 @@
 import { Controller, Post, Body, Get, Query } from '@nestjs/common';
-import { IsEmail, IsString, MinLength } from 'class-validator';
+import { IsString, MinLength } from 'class-validator';
 import { AuthService } from './auth.service';
 
 class LoginDto {
-  @IsEmail()
-  email: string;
+  // Numero de telephone, ou email
+  @IsString()
+  identifier: string;
 
   @IsString()
   @MinLength(8)
@@ -17,8 +18,9 @@ class GoogleLoginDto {
 }
 
 class ForgotPasswordDto {
-  @IsEmail()
-  email: string;
+  // Numero de telephone, ou email
+  @IsString()
+  identifier: string;
 }
 
 class ResetPasswordDto {
@@ -36,7 +38,7 @@ export class AuthController {
 
   @Post('login')
   login(@Body() body: LoginDto) {
-    return this.authService.login(body.email, body.password);
+    return this.authService.login(body.identifier, body.password);
   }
 
   @Post('google')
@@ -46,7 +48,7 @@ export class AuthController {
 
   @Post('forgot-password')
   forgotPassword(@Body() body: ForgotPasswordDto) {
-    return this.authService.forgotPassword(body.email);
+    return this.authService.forgotPassword(body.identifier);
   }
 
   @Get('verify-reset-token')

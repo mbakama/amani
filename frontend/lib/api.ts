@@ -42,7 +42,8 @@ export interface EventItem {
 
 export interface UserProfile {
   id: string;
-  email: string;
+  phone?: string | null;
+  email?: string | null;
   fullName: string;
   role: UserRole;
   city?: string;

@@ -15,7 +15,7 @@ function ResetPasswordForm() {
   const token = searchParams.get('token') || '';
 
   const [tokenState, setTokenState] = useState<'checking' | 'valid' | 'invalid'>('checking');
-  const [maskedEmail, setMaskedEmail] = useState('');
+  const [maskedAccount, setMaskedAccount] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
@@ -38,14 +38,14 @@ function ResetPasswordForm() {
     setTokenState('checking');
     setMessage('');
 
-    void apiGet<{ valid: boolean; email: string }>(
+    void apiGet<{ valid: boolean; account: string }>(
       `/auth/verify-reset-token?token=${encodeURIComponent(token)}`,
     )
       .then((res) => {
         if (cancelled) return;
         if (res.valid) {
           setTokenState('valid');
-          setMaskedEmail(res.email || '');
+          setMaskedAccount(res.account || '');
         } else {
           setTokenState('invalid');
           setMessage('Lien expiré ou invalide. Demande un nouveau lien.');
@@ -145,10 +145,10 @@ function ResetPasswordForm() {
           <>
             <p className="mt-2 text-sm leading-relaxed text-[var(--amani-forest)]/80">
               Lien valide
-              {maskedEmail ? (
+              {maskedAccount ? (
                 <>
                   {' '}
-                  pour <span className="font-medium text-[var(--amani-ink)]">{maskedEmail}</span>
+                  pour <span className="font-medium text-[var(--amani-ink)]">{maskedAccount}</span>
                 </>
               ) : null}
               . Choisis un nouveau mot de passe (8 caractères min.).

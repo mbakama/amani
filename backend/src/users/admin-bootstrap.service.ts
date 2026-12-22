@@ -12,15 +12,16 @@ export class AdminBootstrapService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
-    const email = this.config.get<string>('ADMIN_EMAIL');
+    const phone = this.config.get<string>('ADMIN_PHONE')?.trim();
+    const email = this.config.get<string>('ADMIN_EMAIL')?.trim();
     const password = this.config.get<string>('ADMIN_PASSWORD');
-    if (!email || !password) return;
+    if ((!phone && !email) || !password) return;
 
     const admin = await this.usersService.ensureBootstrapAdmin(
-      email,
+      { phone, email },
       password,
       this.config.get<string>('ADMIN_NAME') || 'Administrateur Amani',
     );
-    this.logger.log(`Compte admin pret : ${admin.email}`);
+    this.logger.log(`Compte admin pret : ${admin.phone ?? admin.email}`);
   }
 }

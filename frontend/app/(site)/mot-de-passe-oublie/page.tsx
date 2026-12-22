@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import IdentifierField from '@/components/profile/IdentifierField';
 import { apiPost } from '@/lib/api';
 import { getToken } from '@/lib/auth';
 
@@ -12,7 +13,7 @@ const AUTH_IMAGE =
 export default function ForgotPasswordPage() {
   const router = useRouter();
   const [ready, setReady] = useState(false);
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
   const [message, setMessage] = useState('');
 
@@ -30,7 +31,7 @@ export default function ForgotPasswordPage() {
     setMessage('');
     try {
       const res = await apiPost<{ message: string }>('/auth/forgot-password', {
-        email: email.trim(),
+        identifier: identifier.trim(),
       });
       setStatus('done');
       setMessage(res.message);
@@ -78,24 +79,12 @@ export default function ForgotPasswordPage() {
               Réinitialiser
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-[var(--amani-forest)]/80">
-              Indique l&apos;email de ton compte, puis contacte l&apos;administrateur Amani : il te
-              transmettra un lien valable 1 h (pas d&apos;email envoyé pour le moment).
+              Indique le numéro de ton compte, puis contacte l&apos;administrateur Amani : il te
+              transmettra un lien valable 1 h.
             </p>
 
             <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3">
-              <label className="block">
-                <span className="mb-1.5 block text-[11px] tracking-wide text-[var(--amani-forest)]">
-                  Email
-                </span>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="toi@email.com"
-                  required
-                  className="profile-input"
-                />
-              </label>
+              <IdentifierField value={identifier} onChange={setIdentifier} />
 
               <button
                 type="submit"

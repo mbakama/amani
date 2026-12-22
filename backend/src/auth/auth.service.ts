@@ -20,10 +20,10 @@ export class AuthService {
     this.googleClient = new OAuth2Client(this.config.get<string>('GOOGLE_CLIENT_ID'));
   }
 
-  async login(email: string, password: string) {
-    const user = await this.usersService.findByEmail(email);
+  async login(identifier: string, password: string) {
+    const user = await this.usersService.findByIdentifier(identifier);
     if (!user?.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {
-      throw new UnauthorizedException('Email ou mot de passe incorrect');
+      throw new UnauthorizedException('Numero ou mot de passe incorrect');
     }
     return this.issueToken(user);
   }
@@ -69,13 +69,13 @@ export class AuthService {
    * Demande de reset. Reponse toujours generique (anti-enumeration).
    * Sans SMTP : le lien n'apparait que dans les logs serveur, jamais dans la reponse.
    */
-  async forgotPassword(email: string) {
+  async forgotPassword(identifier: string) {
     const generic = {
       message:
-        "Demande enregistree. Si un compte existe pour cet email, contacte l'administrateur Amani pour recevoir ton lien (valide 1 h).",
+        "Demande enregistree. Si ce compte existe, contacte l'administrateur Amani pour recevoir ton lien (valide 1 h).",
     };
 
-    const user = await this.usersService.findByEmail(email.trim());
+    const user = await this.usersService.findByIdentifier(identifier);
     // Compte inconnu ou Google uniquement : meme reponse, rien a reinitialiser
     if (!user?.passwordHash) return generic;
 
@@ -86,7 +86,7 @@ export class AuthService {
 
     const frontendUrl = this.config.get<string>('FRONTEND_URL') || 'http://localhost:3000';
     const resetUrl = `${frontendUrl}/reinitialiser-mot-de-passe?token=${rawToken}`;
-    this.logger.log(`Reset password pour ${user.email} : ${resetUrl}`);
+    this.logger.log(`Reset password pour ${user.phone ?? user.email} : ${resetUrl}`);
 
     return generic;
   }
@@ -112,7 +112,7 @@ export class AuthService {
     const user = await this.requireValidResetToken(token);
     return {
       valid: true as const,
-      email: this.maskEmail(user.email),
+      account: this.maskAccount(user),
       expiresAt: user.passwordResetExpires?.toISOString() ?? null,
     };
   }
@@ -124,6 +124,11 @@ export class AuthService {
       throw new BadRequestException('Lien expire ou invalide. Demande un nouveau reset.');
     }
     return user;
+  }
+
+  private maskAccount(user: User) {
+    if (user.phone) return `${user.phone.slice(0, 4)}•••${user.phone.slice(-3)}`;
+    return this.maskEmail(user.email ?? '');
   }
 
   private maskEmail(email: string) {

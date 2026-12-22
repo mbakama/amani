@@ -10,4 +10,4 @@
 ## Notes importantes
 
 - `synchronize: true` dans `app.module.ts` est pratique en developpement mais **a desactiver en production** au profit de vraies migrations TypeORM.
-- Compte admin : renseigner `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` dans `.env` — cree ou mis a jour au demarrage de l'API.
+- Compte admin : renseigner `ADMIN_PHONE` (et/ou `ADMIN_EMAIL`) / `ADMIN_PASSWORD` / `ADMIN_NAME` dans `.env` — cree ou mis a jour au demarrage de l'API.

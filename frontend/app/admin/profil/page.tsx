@@ -17,12 +17,14 @@ import {
 import ArtistAvatar from '../../../components/ArtistAvatar';
 import { apiGet, apiPatch, type ActivityLog, type UserProfile } from '../../../lib/api';
 import { clearSession, getToken, updateSessionUser } from '../../../lib/auth';
+import { formatPhone } from '../../../lib/phone';
 import { formatRelativeWhen } from '../../../lib/relativeTime';
 
 export default function AdminProfilPage() {
   const router = useRouter();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [city, setCity] = useState('');
   const [bio, setBio] = useState('');
@@ -37,6 +39,7 @@ export default function AdminProfilPage() {
   const applyProfile = useCallback((me: UserProfile) => {
     setProfile(me);
     setFullName(me.fullName || '');
+    setPhone(formatPhone(me.phone));
     setEmail(me.email || '');
     setCity(me.city || '');
     setBio(me.bio || '');
@@ -99,6 +102,7 @@ export default function AdminProfilPage() {
         '/users/me',
         {
           fullName: fullName.trim(),
+          phone: phone.trim(),
           email: email.trim(),
           city: city.trim(),
           bio: bio.trim(),
@@ -149,7 +153,7 @@ export default function AdminProfilPage() {
                 <Shield size={13} aria-hidden />
                 Administrateur Amani
               </p>
-              <p className="admin-muted">{email || profile.email}</p>
+              <p className="admin-muted">{formatPhone(profile.phone) || profile.email}</p>
             </div>
           </div>
 
@@ -166,12 +170,23 @@ export default function AdminProfilPage() {
               </label>
 
               <label className="admin-field">
-                <span>Email</span>
+                <span>Téléphone</span>
+                <input
+                  type="tel"
+                  autoComplete="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  required={!profile.email}
+                  placeholder="Ex. 0812 345 678"
+                />
+              </label>
+
+              <label className="admin-field">
+                <span>Email (facultatif)</span>
                 <input
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  required
                 />
               </label>
 
@@ -259,8 +274,10 @@ export default function AdminProfilPage() {
                   <Envelope size={15} />
                 </span>
                 <div>
-                  <p className="admin-profile-fact-label">Email</p>
-                  <p className="admin-profile-fact-value">{profile.email}</p>
+                  <p className="admin-profile-fact-label">Contact</p>
+                  <p className="admin-profile-fact-value">
+                    {[formatPhone(profile.phone), profile.email].filter(Boolean).join(' · ')}
+                  </p>
                 </div>
               </li>
               <li>
