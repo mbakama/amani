@@ -1,6 +1,8 @@
-import { Controller, Post, Body, Get, Query } from '@nestjs/common';
-import { IsString, MinLength } from 'class-validator';
+import { Controller, Post, Body, Get, Query, Req, UseGuards } from '@nestjs/common';
+import { IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
 import { AuthService } from './auth.service';
+import { AdminGuard } from './admin.guard';
+import { JwtAuthGuard } from './jwt-auth.guard';
 
 class LoginDto {
   // Numero de telephone, ou email
@@ -21,6 +23,16 @@ class ForgotPasswordDto {
   // Numero de telephone, ou email
   @IsString()
   identifier: string;
+}
+
+class ResetLinkDto {
+  @IsOptional()
+  @IsUUID()
+  userId?: string;
+
+  @IsOptional()
+  @IsString()
+  identifier?: string;
 }
 
 class ResetPasswordDto {
@@ -49,6 +61,12 @@ export class AuthController {
   @Post('forgot-password')
   forgotPassword(@Body() body: ForgotPasswordDto) {
     return this.authService.forgotPassword(body.identifier);
+  }
+
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @Post('admin/reset-link')
+  createResetLink(@Body() body: ResetLinkDto, @Req() req: { user: { id: string } }) {
+    return this.authService.createResetLink(body, req.user.id);
   }
 
   @Get('verify-reset-token')

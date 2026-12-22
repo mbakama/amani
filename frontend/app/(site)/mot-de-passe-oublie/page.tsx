@@ -79,8 +79,8 @@ export default function ForgotPasswordPage() {
               Réinitialiser
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-[var(--amani-forest)]/80">
-              Indique le numéro de ton compte, puis contacte l&apos;administrateur Amani : il te
-              transmettra un lien valable 1 h.
+              Indique le numéro de ton compte. L&apos;administrateur Amani t&apos;enverra un lien valable
+              1 h pour choisir un nouveau mot de passe.
             </p>
 
             <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3">

@@ -3,13 +3,14 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Bars, History, ThLarge, Times, User, Users, VolumeUp } from '@primeicons/react';
+import { Bars, History, Shield, ThLarge, Times, User, Users, VolumeUp } from '@primeicons/react';
 import { clearSession, getSessionUser, getToken } from '../../lib/auth';
 
 const NAV = [
   { href: '/admin', label: "Vue d'ensemble", Icon: ThLarge, exact: true },
   { href: '/admin/artistes', label: 'Artistes', Icon: Users },
   { href: '/admin/selection', label: 'Publications', Icon: VolumeUp },
+  { href: '/admin/mots-de-passe', label: 'Mots de passe', Icon: Shield },
   { href: '/admin/journal', label: 'Journal', Icon: History },
   { href: '/admin/profil', label: 'Profil', Icon: User },
 ];

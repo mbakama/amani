@@ -63,9 +63,9 @@ Connecte-toi ensuite sur `/profil/moi`, puis ouvre `/admin`.
 
 ### Mot de passe oublie
 
-Aucun SMS ni email n'est envoye pour le moment. Apres une demande sur `/mot-de-passe-oublie`, le lien
-(valable 1 h) apparait uniquement dans les logs de l'API : verifie l'identite de la personne
-avant de le lui transmettre.
+Aucun SMS ni email n'est envoye pour le moment. Une demande faite sur `/mot-de-passe-oublie`
+arrive dans `/admin/mots-de-passe`, ou l'admin cree un lien (valable 1 h) et l'envoie par WhatsApp
+au numero du compte. Le mot de passe admin se change avec `ADMIN_PASSWORD`.
 
 ## Prochaines etapes suggerees
 

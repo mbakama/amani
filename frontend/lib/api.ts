@@ -90,7 +90,9 @@ export type ActivityType =
   | 'work_featured'
   | 'work_unfeatured'
   | 'work_removed'
-  | 'work_restored';
+  | 'work_restored'
+  | 'password_reset_requested'
+  | 'password_reset_link';
 
 export interface ActivityLog {
   id: string;

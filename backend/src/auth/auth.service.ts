@@ -1,21 +1,30 @@
-import { Injectable, UnauthorizedException, BadRequestException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  UnauthorizedException,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { OAuth2Client } from 'google-auth-library';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { UsersService } from '../users/users.service';
-import { User } from '../users/entities/user.entity';
+import { User, UserRole } from '../users/entities/user.entity';
+import { ActivityService } from '../activity/activity.service';
+import { ActivityType } from '../activity/entities/activity-log.entity';
+
+const RESET_TTL_MS = 60 * 60 * 1000; // 1 h
 
 @Injectable()
 export class AuthService {
-  private readonly logger = new Logger(AuthService.name);
   private googleClient: OAuth2Client;
 
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
     private config: ConfigService,
+    private activityService: ActivityService,
   ) {
     this.googleClient = new OAuth2Client(this.config.get<string>('GOOGLE_CLIENT_ID'));
   }
@@ -66,29 +75,64 @@ export class AuthService {
   }
 
   /**
-   * Demande de reset. Reponse toujours generique (anti-enumeration).
-   * Sans SMTP : le lien n'apparait que dans les logs serveur, jamais dans la reponse.
+   * Demande de reset : signalee a l'admin, qui cree et transmet le lien.
+   * Reponse toujours identique (anti-enumeration) et aucun jeton cree ici :
+   * une demande anonyme ne doit pas annuler un lien deja transmis.
    */
   async forgotPassword(identifier: string) {
-    const generic = {
-      message:
-        "Demande enregistree. Si ce compte existe, contacte l'administrateur Amani pour recevoir ton lien (valide 1 h).",
-    };
-
     const user = await this.usersService.findByIdentifier(identifier);
-    // Compte inconnu ou Google uniquement : meme reponse, rien a reinitialiser
-    if (!user?.passwordHash) return generic;
+    if (user && user.role !== UserRole.ADMIN) {
+      const type = ActivityType.PASSWORD_RESET_REQUESTED;
+      const since = new Date(Date.now() - RESET_TTL_MS);
+      if (!(await this.activityService.hasSince(type, user.id, since))) {
+        await this.activityService.log({
+          type,
+          message: `${user.fullName} a oublie son mot de passe.`,
+          subjectUserId: user.id,
+          subjectLabel: user.fullName,
+        });
+      }
+    }
+    return {
+      message:
+        "Demande enregistree. Si ce compte existe, l'administrateur Amani t'enverra un lien (valide 1 h).",
+    };
+  }
+
+  /** Reserve a l'admin : le jeton en clair n'existe que dans cette reponse. */
+  async createResetLink(target: { userId?: string; identifier?: string }, adminId: string) {
+    const user = target.userId
+      ? await this.usersService.findOne(target.userId)
+      : await this.usersService.findByIdentifier(target.identifier ?? '');
+    if (!user) throw new NotFoundException('Aucun compte avec ce numero ou cet email.');
+    if (user.role === UserRole.ADMIN) {
+      throw new BadRequestException(
+        'Le mot de passe admin se change dans ton profil ou avec ADMIN_PASSWORD.',
+      );
+    }
 
     const rawToken = crypto.randomBytes(32).toString('hex');
-    const tokenHash = this.hashResetToken(rawToken);
-    const expires = new Date(Date.now() + 60 * 60 * 1000); // 1 h
-    await this.usersService.setPasswordResetToken(user.id, tokenHash, expires);
+    const expires = new Date(Date.now() + RESET_TTL_MS);
+    await this.usersService.setPasswordResetToken(user.id, this.hashResetToken(rawToken), expires);
+    await this.activityService.log({
+      type: ActivityType.PASSWORD_RESET_LINK,
+      message: `Lien de mot de passe cree pour ${user.fullName}.`,
+      actorId: adminId,
+      subjectUserId: user.id,
+      subjectLabel: user.fullName,
+    });
 
-    const frontendUrl = this.config.get<string>('FRONTEND_URL') || 'http://localhost:3000';
-    const resetUrl = `${frontendUrl}/reinitialiser-mot-de-passe?token=${rawToken}`;
-    this.logger.log(`Reset password pour ${user.phone ?? user.email} : ${resetUrl}`);
-
-    return generic;
+    return {
+      path: `/reinitialiser-mot-de-passe?token=${rawToken}`,
+      user: {
+        id: user.id,
+        fullName: user.fullName,
+        role: user.role,
+        city: user.city,
+        phone: user.phone,
+        email: user.email,
+      },
+    };
   }
 
   async resetPassword(token: string, newPassword: string) {
