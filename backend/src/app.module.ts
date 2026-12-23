@@ -1,15 +1,20 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UsersModule } from './users/users.module';
 import { WorksModule } from './works/works.module';
 import { EventsModule } from './events/events.module';
 import { AuthModule } from './auth/auth.module';
 import { ActivityModule } from './activity/activity.module';
+import { databaseSynchronize, getJwtSecret, corsOrigins } from './config/security';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, validate: env => {
+      getJwtSecret(new ConfigService(env));
+      corsOrigins(env);
+      return env;
+    } }),
     TypeOrmModule.forRoot({
       type: 'postgres',
       ...(process.env.DATABASE_URL
@@ -22,8 +27,8 @@ import { ActivityModule } from './activity/activity.module';
             database: process.env.DATABASE_NAME,
           }),
       autoLoadEntities: true,
-      // A desactiver en production : utiliser des migrations a la place
-      synchronize: true,
+      synchronize: databaseSynchronize(process.env),
+      migrationsRun: false,
     }),
     UsersModule,
     WorksModule,

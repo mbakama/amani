@@ -18,6 +18,7 @@ import ArtistAvatar from '../../../components/ArtistAvatar';
 import { apiGet, apiPatch, type ActivityLog, type UserProfile } from '../../../lib/api';
 import { clearSession, getToken, updateSessionUser } from '../../../lib/auth';
 import { formatRelativeWhen } from '../../../lib/relativeTime';
+import LocalPhotoPicker from '../../../components/profile/LocalPhotoPicker';
 
 export default function AdminProfilPage() {
   const router = useRouter();
@@ -26,7 +27,6 @@ export default function AdminProfilPage() {
   const [email, setEmail] = useState('');
   const [city, setCity] = useState('');
   const [bio, setBio] = useState('');
-  const [avatarUrl, setAvatarUrl] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -40,7 +40,6 @@ export default function AdminProfilPage() {
     setEmail(me.email || '');
     setCity(me.city || '');
     setBio(me.bio || '');
-    setAvatarUrl(me.avatarUrl || '');
     setPassword('');
     updateSessionUser({
       id: me.id,
@@ -102,7 +101,6 @@ export default function AdminProfilPage() {
           email: email.trim(),
           city: city.trim(),
           bio: bio.trim(),
-          avatarUrl: avatarUrl.trim(),
           ...(password.trim() ? { password: password.trim() } : {}),
         },
         token,
@@ -141,7 +139,8 @@ export default function AdminProfilPage() {
             <ArtistAvatar
               name={fullName || profile.fullName}
               size={72}
-              src={avatarUrl || profile.avatarUrl}
+              src={profile.avatarUrl}
+              localUserId={profile.id}
             />
             <div>
               <p className="admin-profile-name">{fullName || profile.fullName}</p>
@@ -184,15 +183,7 @@ export default function AdminProfilPage() {
                 />
               </label>
 
-              <label className="admin-field">
-                <span>URL avatar</span>
-                <input
-                  type="url"
-                  value={avatarUrl}
-                  onChange={(e) => setAvatarUrl(e.target.value)}
-                  placeholder="https://…"
-                />
-              </label>
+              <LocalPhotoPicker userId={profile.id} name={profile.fullName} fallback={profile.avatarUrl} disabled={saving} />
             </div>
 
             <label className="admin-field">

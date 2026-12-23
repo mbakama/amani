@@ -7,6 +7,7 @@ import { ArrowLeftIcon, PlusCircleIcon } from '../icons/MediaIcons';
 import WorkRow from '../WorkRow';
 import { apiPatch, type UserProfile, type Work } from '../../lib/api';
 import { getToken, updateSessionUser } from '../../lib/auth';
+import LocalPhotoPicker from './LocalPhotoPicker';
 
 export default function ProfileView({
   profile,
@@ -24,7 +25,6 @@ export default function ProfileView({
   const [email, setEmail] = useState(profile.email || '');
   const [city, setCity] = useState(profile.city || '');
   const [bio, setBio] = useState(profile.bio || '');
-  const [avatarUrl, setAvatarUrl] = useState(profile.avatarUrl || '');
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
@@ -36,7 +36,6 @@ export default function ProfileView({
     setEmail(profile.email || '');
     setCity(profile.city || '');
     setBio(profile.bio || '');
-    setAvatarUrl(profile.avatarUrl || '');
     setPassword('');
   }, [profile, editing]);
 
@@ -69,7 +68,6 @@ export default function ProfileView({
     setEmail(profile.email || '');
     setCity(profile.city || '');
     setBio(profile.bio || '');
-    setAvatarUrl(profile.avatarUrl || '');
     setPassword('');
     setFormError('');
     setFormSuccess('');
@@ -99,7 +97,6 @@ export default function ProfileView({
           email: email.trim(),
           city: city.trim(),
           bio: bio.trim(),
-          avatarUrl: avatarUrl.trim(),
           ...(password.trim() ? { password: password.trim() } : {}),
         },
         token,
@@ -161,7 +158,7 @@ export default function ProfileView({
       <div className="profile-panel">
         <div className="profile-identity">
           <div className="profile-avatar-wrap">
-            <ArtistAvatar name={profile.fullName} size={88} src={profile.avatarUrl} />
+            <ArtistAvatar name={profile.fullName} size={88} src={profile.avatarUrl} localUserId={isSelf ? profile.id : undefined} />
           </div>
 
           <h2 className="profile-name">{profile.fullName}</h2>
@@ -249,16 +246,7 @@ export default function ProfileView({
               />
             </label>
 
-            <label className="publish-field">
-              <span className="publish-field-label">URL avatar</span>
-              <input
-                className="publish-input"
-                type="url"
-                value={avatarUrl}
-                onChange={(e) => setAvatarUrl(e.target.value)}
-                placeholder="https://…"
-              />
-            </label>
+            <LocalPhotoPicker userId={profile.id} name={profile.fullName} fallback={profile.avatarUrl} disabled={saving} />
 
             <label className="publish-field">
               <span className="publish-field-label">Nouveau mot de passe</span>

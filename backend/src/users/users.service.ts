@@ -5,18 +5,19 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { MoreThan, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { User, UserRole, VerificationStatus } from './entities/user.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ActivityService } from '../activity/activity.service';
 import { ActivityType } from '../activity/entities/activity-log.entity';
+import { publicArtist, publicWork } from '../common/public-dto';
+import { ModerationStatus } from '../works/entities/work.entity';
 
-export type PublicUser = Omit<
-  User,
-  'passwordHash' | 'passwordResetToken' | 'passwordResetExpires'
->;
+// Donnees privees du titulaire ou des vues admin authentifiees.
+export type PublicUser = ReturnType<typeof publicArtist> &
+  Pick<User, 'email' | 'verificationReference'> & { works?: ReturnType<typeof publicWork>[] };
 
 @Injectable()
 export class UsersService {
@@ -26,6 +27,7 @@ export class UsersService {
   ) {}
 
   async create(dto: CreateUserDto): Promise<PublicUser> {
+    if (Buffer.byteLength(dto.password, 'utf8') > 72) throw new BadRequestException('Mot de passe trop long');
     const existing = await this.usersRepo.findOne({ where: { email: dto.email } });
     if (existing) throw new ConflictException('Un compte existe deja avec cet email');
 
@@ -61,7 +63,9 @@ export class UsersService {
   }
 
   findByEmail(email: string) {
-    return this.usersRepo.findOne({ where: { email } });
+    return this.usersRepo.createQueryBuilder('user')
+      .addSelect('user.passwordHash')
+      .where('user.email = :email', { email }).getOne();
   }
 
   findByGoogleId(googleId: string) {
@@ -97,11 +101,21 @@ export class UsersService {
   }
 
   async findOne(id: string): Promise<User | null> {
-    return this.usersRepo.findOne({ where: { id }, relations: ['works'] });
+    return this.usersRepo.findOne({ where: { id } });
   }
 
-  async getPublicProfile(id: string): Promise<PublicUser> {
-    const user = await this.findOne(id);
+  async getPublicProfile(id: string) {
+    const user = await this.usersRepo.findOne({ where: { id }, relations: ['works'] });
+    if (!user) throw new NotFoundException('Utilisateur introuvable');
+    return {
+      ...publicArtist(user),
+      works: (user.works || []).filter(work => work.moderationStatus === ModerationStatus.PUBLISHED)
+        .map(publicWork),
+    };
+  }
+
+  async getOwnProfile(id: string): Promise<PublicUser> {
+    const user = await this.usersRepo.findOne({ where: { id }, relations: ['works'] });
     if (!user) throw new NotFoundException('Utilisateur introuvable');
     return this.toPublic(user);
   }
@@ -123,7 +137,10 @@ export class UsersService {
       user.avatarUrl = dto.avatarUrl.trim() || null;
     }
     if (dto.password) {
+      if (Buffer.byteLength(dto.password, 'utf8') > 72) throw new BadRequestException('Mot de passe trop long');
       user.passwordHash = await bcrypt.hash(dto.password, 10);
+      user.passwordResetToken = null;
+      user.passwordResetExpires = null;
     }
 
     const saved = await this.usersRepo.save(user);
@@ -199,15 +216,17 @@ export class UsersService {
 
   async ensureBootstrapAdmin(email: string, password: string, fullName = 'Administrateur Amani') {
     const existing = await this.findByEmail(email);
-    const passwordHash = await bcrypt.hash(password, 10);
-
     if (existing) {
-      existing.role = UserRole.ADMIN;
-      existing.verificationStatus = VerificationStatus.VERIFIED;
-      existing.passwordHash = passwordHash;
-      existing.fullName = existing.fullName || fullName;
-      return this.toPublic(await this.usersRepo.save(existing));
+      if (existing.role !== UserRole.ADMIN) {
+        throw new ConflictException('ADMIN_EMAIL appartient deja a un compte non administrateur.');
+      }
+      return this.toPublic(existing);
     }
+
+    if (password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
+      throw new BadRequestException('Le mot de passe admin doit contenir au moins 8 caracteres et au plus 72 octets');
+    }
+    const passwordHash = await bcrypt.hash(password, 10);
 
     const admin = this.usersRepo.create({
       email,
@@ -227,17 +246,16 @@ export class UsersService {
         verificationStatus: VerificationStatus.VERIFIED,
         ...(city ? { city } : {}),
       },
-    }).then((users) => users.map((u) => this.toPublic(u)));
+    }).then((users) => users.map(publicArtist));
   }
 
   toPublic(user: User): PublicUser {
-    const {
-      passwordHash: _ph,
-      passwordResetToken: _rt,
-      passwordResetExpires: _re,
-      ...safe
-    } = user;
-    return safe;
+    return {
+      ...publicArtist(user),
+      email: user.email,
+      verificationReference: user.verificationReference,
+      ...(user.works ? { works: user.works.map(publicWork) } : {}),
+    };
   }
 
   async setPasswordResetToken(userId: string, tokenHash: string, expires: Date) {
@@ -255,9 +273,9 @@ export class UsersService {
   }
 
   async findByValidPasswordResetToken(tokenHash: string): Promise<User | null> {
-    const user = await this.usersRepo.findOne({
-      where: { passwordResetToken: tokenHash },
-    });
+    const user = await this.usersRepo.createQueryBuilder('user')
+      .addSelect(['user.passwordResetToken', 'user.passwordResetExpires'])
+      .where('user.passwordResetToken = :tokenHash', { tokenHash }).getOne();
     if (!user?.passwordResetExpires) return null;
     if (user.passwordResetExpires.getTime() < Date.now()) return null;
     return user;
@@ -270,5 +288,15 @@ export class UsersService {
       passwordResetToken: null,
       passwordResetExpires: null,
     });
+  }
+
+  async consumePasswordResetToken(userId: string, tokenHash: string, password: string) {
+    const passwordHash = await bcrypt.hash(password, 10);
+    const result = await this.usersRepo.update({
+      id: userId,
+      passwordResetToken: tokenHash,
+      passwordResetExpires: MoreThan(new Date()),
+    }, { passwordHash, passwordResetToken: null, passwordResetExpires: null });
+    if (result.affected !== 1) throw new BadRequestException('Lien expire ou deja utilise.');
   }
 }

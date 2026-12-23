@@ -9,7 +9,7 @@ export default function OfflinePage() {
     <main className="mx-auto flex min-h-[70vh] max-w-md flex-col items-center justify-center px-6 text-center">
       <p className="font-display text-3xl font-semibold text-[var(--amani-ink)]">Amani</p>
       <p className="mt-3 text-sm text-[var(--amani-forest)]">
-        Tu es hors ligne. Certaines pages consultées restent disponibles.
+        Tu es hors ligne. Vérifie ta connexion, puis réessaie.
       </p>
       <Link
         href="/"

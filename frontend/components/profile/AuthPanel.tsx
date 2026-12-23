@@ -189,6 +189,7 @@ export default function AuthPanel({
                 label="Référence communautaire"
                 value={verificationReference}
                 onChange={setVerificationReference}
+                required
                 placeholder="Assemblée locale ou contact de référence"
               />
             </>

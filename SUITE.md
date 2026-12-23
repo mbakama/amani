@@ -3,6 +3,8 @@
 Document de reprise.  
 Objectif : savoir **où on en est** et **quoi faire ensuite**.
 
+Mise a jour du 6 octobre 2026 : correctifs de securite et de compilation dans `CORRECTIONS.md`. Pour l'ordre des nouvelles fonctionnalites, `PROCHAINES-ETAPES.md` fait reference ; terminer d'abord la configuration et la verification de deploiement decrites dans `backend/README.md`.
+
 ---
 
 ## État actuel (fait)
@@ -24,11 +26,11 @@ Objectif : savoir **où on en est** et **quoi faire ensuite**.
 
 ## Priorité suivante (hors admin)
 
-1. **Cloudflare R2** — remplacer l’upload local `backend/uploads/`
-2. **Notifications push** — rappels événements
-3. **Page détail événement**
-4. PWA — tester install téléphone (HTTPS / LAN + `npm start`)
-5. Nettoyage œuvres « media manquant »
+1. **Notifications push** — rappels événements
+2. **Administration** — événements et signalements
+3. **Multilingue** — FR, lingala, swahili
+
+Cloudflare R2, page détail événement, installation PWA sur téléphone et nettoyage des médias restent à planifier, selon `PROCHAINES-ETAPES.md`.
 
 ---
 
@@ -44,4 +46,4 @@ Objectif : savoir **où on en est** et **quoi faire ensuite**.
 
 ## Phrase de reprise
 
-> Continuer Amani selon `SUITE.md` : prochaine étape **Cloudflare R2** (ou autre point listé).
+> Continuer Amani selon `PROCHAINES-ETAPES.md`, après configuration et vérification des correctifs de `CORRECTIONS.md`.

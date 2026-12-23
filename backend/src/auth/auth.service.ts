@@ -6,6 +6,7 @@ import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { UsersService } from '../users/users.service';
 import { User } from '../users/entities/user.entity';
+import { PasswordResetMailService } from './password-reset-mail.service';
 
 @Injectable()
 export class AuthService {
@@ -16,6 +17,7 @@ export class AuthService {
     private usersService: UsersService,
     private jwtService: JwtService,
     private config: ConfigService,
+    private resetMail: PasswordResetMailService,
   ) {
     this.googleClient = new OAuth2Client(this.config.get<string>('GOOGLE_CLIENT_ID'));
   }
@@ -65,60 +67,47 @@ export class AuthService {
     return this.issueToken(user);
   }
 
-  /**
-   * Demande de reset. Reponse toujours generique (anti-enumeration).
-   * Sans SMTP : on renvoie resetToken pour que le front ouvre le formulaire.
-   */
+  /** Le jeton n'est remis qu'au proprietaire de l'adresse email. */
   async forgotPassword(email: string) {
+    this.resetMail.assertConfigured();
     const generic = {
       message:
-        'Si un compte existe pour cet email, tu peux reinitialiser ton mot de passe.',
+        'Si un compte avec mot de passe existe pour cet email, un lien de reinitialisation sera envoye. Verifie aussi les courriers indesirables.',
     };
 
     const user = await this.usersService.findByEmail(email.trim());
-    if (!user) return generic;
-
-    if (!user.passwordHash) {
-      return {
-        message:
-          'Ce compte utilise Google. Connecte-toi avec Google, ou contacte un administrateur.',
-        googleOnly: true as const,
-      };
-    }
+    if (!user?.passwordHash) return generic;
 
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = this.hashResetToken(rawToken);
     const expires = new Date(Date.now() + 60 * 60 * 1000); // 1 h
     await this.usersService.setPasswordResetToken(user.id, tokenHash, expires);
 
-    const frontendUrl = this.config.get<string>('FRONTEND_URL') || 'http://localhost:3000';
-    const resetUrl = `${frontendUrl}/reinitialiser-mot-de-passe?token=${rawToken}`;
-    this.logger.log(`Reset password pour ${user.email} : ${resetUrl}`);
-
-    // Pas d'email pour le moment : on renvoie le lien a cliquer
-    return {
-      message: 'Utilise le lien ci-dessous pour choisir un nouveau mot de passe (valide 1 h).',
-      resetToken: rawToken,
-      resetUrl,
-    };
+    try {
+      await this.resetMail.send(user.email, rawToken);
+    } catch {
+      // Ne pas logger le lien, le jeton, l'email ou le message SMTP.
+      this.logger.error('Echec de livraison d’un email de reinitialisation.');
+    }
+    return generic;
   }
 
   async resetPassword(token: string, newPassword: string) {
     if (!token?.trim()) {
       throw new BadRequestException('Lien de reinitialisation invalide');
     }
-    if (!newPassword || newPassword.length < 8) {
-      throw new BadRequestException('Le mot de passe doit contenir au moins 8 caracteres');
+    if (!newPassword || newPassword.length < 8 || Buffer.byteLength(newPassword, 'utf8') > 72) {
+      throw new BadRequestException('Le mot de passe doit contenir au moins 8 caracteres et au plus 72 octets');
     }
 
     const user = await this.requireValidResetToken(token);
-    await this.usersService.updatePassword(user.id, newPassword);
+    await this.usersService.consumePasswordResetToken(user.id, this.hashResetToken(token.trim()), newPassword);
     return { message: 'Mot de passe mis a jour. Tu peux te connecter.' };
   }
 
   /** Verifie le token avant d'afficher le formulaire de reset */
   async verifyResetToken(token: string) {
-    if (!token?.trim()) {
+    if (!/^[a-f0-9]{64}$/.test(token?.trim() || '')) {
       throw new BadRequestException('Lien de reinitialisation invalide');
     }
     const user = await this.requireValidResetToken(token);
@@ -130,6 +119,9 @@ export class AuthService {
   }
 
   private async requireValidResetToken(token: string) {
+    if (!/^[a-f0-9]{64}$/.test(token?.trim() || '')) {
+      throw new BadRequestException('Lien de reinitialisation invalide');
+    }
     const tokenHash = this.hashResetToken(token.trim());
     const user = await this.usersService.findByValidPasswordResetToken(tokenHash);
     if (!user) {
@@ -146,7 +138,8 @@ export class AuthService {
   }
 
   private hashResetToken(token: string) {
-    return crypto.createHash('sha256').update(token).digest('hex');
+    // Invalide les anciens jetons qui pouvaient etre exposes par l'API.
+    return crypto.createHash('sha256').update(`amani-password-reset-v2:${token}`).digest('hex');
   }
 
   private issueToken(user: User) {

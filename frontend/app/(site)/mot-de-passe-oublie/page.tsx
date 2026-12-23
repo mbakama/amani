@@ -15,7 +15,6 @@ export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
   const [message, setMessage] = useState('');
-  const [resetHref, setResetHref] = useState('');
 
   useEffect(() => {
     if (getToken()) {
@@ -29,31 +28,10 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     setStatus('loading');
     setMessage('');
-    setResetHref('');
     try {
-      const res = await apiPost<{
-        message: string;
-        resetToken?: string;
-        resetUrl?: string;
-        googleOnly?: boolean;
-      }>('/auth/forgot-password', { email: email.trim() });
-
-      if (res.googleOnly) {
-        setStatus('error');
-        setMessage(res.message);
-        return;
-      }
-
-      if (res.resetToken) {
-        const localHref = `/reinitialiser-mot-de-passe?token=${encodeURIComponent(res.resetToken)}`;
-        setResetHref(localHref);
-        setStatus('done');
-        setMessage(res.message);
-        return;
-      }
-
+      const res = await apiPost<{ message: string }>('/auth/forgot-password', { email: email.trim() });
       setStatus('done');
-      setMessage(res.message || 'Si un compte existe, un lien de réinitialisation a été préparé.');
+      setMessage(res.message);
     } catch (err) {
       setStatus('error');
       setMessage(err instanceof Error ? err.message : 'Une erreur est survenue');
@@ -98,30 +76,18 @@ export default function ForgotPasswordPage() {
               Réinitialiser
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-[var(--amani-forest)]/80">
-              Indique l&apos;email de ton compte. Un lien avec token sera affiché pour
-              modifier le mot de passe (pas d&apos;email envoyé pour le moment).
+              Indique l&apos;email de ton compte pour recevoir un lien de réinitialisation.
+              Pour un compte Google, utilise la connexion Google.
             </p>
 
-            {status === 'done' && resetHref ? (
+            {status === 'done' ? (
               <div className="mt-5 rounded-xl border border-[var(--amani-forest)]/15 bg-[rgba(30,77,61,0.06)] px-4 py-4">
-                <p className="text-sm text-[var(--amani-ink)]">{message}</p>
-                <Link
-                  href={resetHref}
-                  className="profile-btn-primary mt-4 inline-flex items-center justify-center text-center"
-                >
-                  Ouvrir le lien de validation
-                </Link>
-                <p className="mt-3 break-all text-[11px] leading-relaxed text-[var(--amani-forest)]/70">
-                  {typeof window !== 'undefined'
-                    ? `${window.location.origin}${resetHref}`
-                    : resetHref}
-                </p>
+                <p role="status" className="text-sm text-[var(--amani-ink)]">{message}</p>
                 <button
                   type="button"
                   className="mt-3 text-[11px] font-medium text-[var(--amani-bronze)] hover:underline"
                   onClick={() => {
                     setStatus('idle');
-                    setResetHref('');
                     setMessage('');
                   }}
                 >
@@ -140,6 +106,7 @@ export default function ForgotPasswordPage() {
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="toi@email.com"
                     required
+                    autoComplete="email"
                     className="profile-input"
                   />
                 </label>
@@ -149,11 +116,12 @@ export default function ForgotPasswordPage() {
                   disabled={status === 'loading'}
                   className="profile-btn-primary mt-1"
                 >
-                  {status === 'loading' ? 'Patientez…' : 'Générer le lien'}
+                  {status === 'loading' ? 'Patientez…' : 'Recevoir le lien'}
                 </button>
 
                 {message && (
                   <p
+                    role={status === 'error' ? 'alert' : 'status'}
                     className={`text-center text-xs ${
                       status === 'error' ? 'text-[#a32d2d]' : 'text-[var(--amani-forest)]'
                     }`}

@@ -2,6 +2,9 @@
   "name": "amani-frontend",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -9,6 +12,8 @@
   },
   "dependencies": {
     "@ducanh2912/next-pwa": "^10.2.9",
+    "@fontsource/fraunces": "^5.3.0",
+    "@fontsource/outfit": "^5.3.0",
     "@primeicons/react": "^8.0.0",
     "@primeuix/themes": "^3.0.0",
     "next": "14.2.5",

@@ -1,6 +1,7 @@
-import { Controller, Post, Body, Get, Query } from '@nestjs/common';
-import { IsEmail, IsString, MinLength } from 'class-validator';
+import { Controller, Post, Body, Get, Query, UseGuards } from '@nestjs/common';
+import { IsEmail, IsString, MinLength, MaxLength } from 'class-validator';
 import { AuthService } from './auth.service';
+import { AuthRateLimitGuard } from './auth-rate-limit.guard';
 
 class LoginDto {
   @IsEmail()
@@ -8,11 +9,13 @@ class LoginDto {
 
   @IsString()
   @MinLength(8)
+  @MaxLength(72)
   password: string;
 }
 
 class GoogleLoginDto {
   @IsString()
+  @MaxLength(8192)
   idToken: string;
 }
 
@@ -23,14 +26,17 @@ class ForgotPasswordDto {
 
 class ResetPasswordDto {
   @IsString()
+  @MaxLength(128)
   token: string;
 
   @IsString()
   @MinLength(8)
+  @MaxLength(72)
   password: string;
 }
 
 @Controller('auth')
+@UseGuards(AuthRateLimitGuard)
 export class AuthController {
   constructor(private authService: AuthService) {}
 

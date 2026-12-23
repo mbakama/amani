@@ -1,4 +1,5 @@
-import type { FC, SVGProps } from 'react';
+import type { FC } from 'react';
+import type { IconProps } from '@primeicons/react/core';
 import {
   AngleLeft,
   AngleRight,
@@ -41,11 +42,6 @@ import {
   WavePulse,
   Wifi,
 } from '@primeicons/react';
-
-type IconProps = {
-  size?: number | string;
-  className?: string;
-} & Omit<SVGProps<SVGSVGElement>, 'ref' | 'width' | 'height'>;
 
 function withSize(Icon: FC<IconProps>, defaultSize = 18): FC<IconProps> {
   return function SizedIcon({ size = defaultSize, ...rest }) {

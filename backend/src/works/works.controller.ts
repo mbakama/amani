@@ -16,12 +16,14 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname, join } from 'path';
 import { randomUUID } from 'crypto';
+import { writeFile } from 'fs/promises';
 import { WorksService } from './works.service';
 import { CreateWorkDto } from './dto/create-work.dto';
 import { ModerationStatus, WorkType } from './entities/work.entity';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ArtistGuard } from '../auth/artist.guard';
 import { AdminGuard } from '../auth/admin.guard';
+import { validateMediaFile } from './media-file';
 
 const ALLOWED_EXT = new Set(['.mp3', '.wav', '.mp4', '.m4a', '.ogg', '.webm']);
 const MAX_BYTES = 200 * 1024 * 1024; // 200 Mo — cahier des charges
@@ -76,8 +78,10 @@ export class WorksController {
       },
     }),
   )
-  upload(@UploadedFile() file: Express.Multer.File) {
+  async upload(@UploadedFile() file: Express.Multer.File, @Req() req: { user: { id: string } }) {
     if (!file) throw new BadRequestException('Fichier requis');
+    await validateMediaFile(file);
+    await writeFile(`${file.path}.owner.json`, JSON.stringify({ ownerId: req.user.id }), { flag: 'wx' });
     const base =
       process.env.API_PUBLIC_URL || `http://localhost:${process.env.PORT || 3001}`;
     return { fileUrl: `${base}/uploads/${file.filename}`, fileName: file.originalname };

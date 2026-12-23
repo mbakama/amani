@@ -3843,4 +3843,54 @@ a.admin-stat:hover {
   }
 }
 
+.local-photo-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.local-photo-title {
+  color: var(--amani-forest);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.local-photo-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.local-photo-buttons {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.local-photo-remove {
+  color: var(--amani-forest);
+  font-size: 12px;
+  padding: 4px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.local-photo-remove:disabled {
+  opacity: 0.5;
+}
+
+.local-photo-help {
+  color: var(--amani-forest);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.local-photo-picker button:focus-visible {
+  outline: 2px solid var(--amani-forest);
+  outline-offset: 4px;
+}
+
 

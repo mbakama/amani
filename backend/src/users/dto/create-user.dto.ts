@@ -1,4 +1,5 @@
-import { IsEmail, IsString, MinLength, IsOptional, IsIn } from 'class-validator';
+import { IsEmail, IsString, MinLength, MaxLength, IsOptional, IsIn, ValidateIf } from 'class-validator';
+import { Transform } from 'class-transformer';
 
 export class CreateUserDto {
   @IsEmail()
@@ -6,9 +7,13 @@ export class CreateUserDto {
 
   @IsString()
   @MinLength(8)
+  @MaxLength(72)
   password: string;
 
   @IsString()
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @MinLength(2)
+  @MaxLength(255)
   fullName: string;
 
   // 'visitor' (par defaut) ou 'artist' - une demande d'artiste declenche une verification admin
@@ -18,13 +23,18 @@ export class CreateUserDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   city?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   discipline?: string;
 
-  @IsOptional()
+  @ValidateIf(dto => dto.role === 'artist' || dto.verificationReference !== undefined)
   @IsString()
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @MinLength(2)
+  @MaxLength(2000)
   verificationReference?: string;
 }

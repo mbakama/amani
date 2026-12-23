@@ -1,3 +1,7 @@
+'use client';
+
+import { useLocalAvatar } from './profile/useLocalAvatar';
+
 // Avatar par initiales ou photo — palette alignee Amani (foret / bronze)
 const RAMPS = [
   { bg: '#E4EBE6', text: '#1E4D3D' },
@@ -24,18 +28,21 @@ export default function ArtistAvatar({
   name,
   size = 40,
   src,
+  localUserId,
 }: {
   name: string;
   size?: number;
   src?: string | null;
+  localUserId?: string;
 }) {
   const ramp = rampFor(name);
+  const photo = useLocalAvatar(localUserId, src);
 
-  if (src) {
+  if (photo) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={src}
+        src={photo}
         alt={name}
         width={size}
         height={size}

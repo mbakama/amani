@@ -1,19 +1,25 @@
 import type { Metadata, Viewport } from 'next';
-import { Fraunces, Outfit } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 import { PlayerProvider } from '../components/player/PlayerProvider';
 import MiniPlayer from '../components/player/MiniPlayer';
 
-const fraunces = Fraunces({
-  subsets: ['latin'],
-  weight: ['500', '600', '700'],
+const fraunces = localFont({
+  src: [
+    { path: '../node_modules/@fontsource/fraunces/files/fraunces-latin-500-normal.woff2', weight: '500', style: 'normal' },
+    { path: '../node_modules/@fontsource/fraunces/files/fraunces-latin-600-normal.woff2', weight: '600', style: 'normal' },
+    { path: '../node_modules/@fontsource/fraunces/files/fraunces-latin-700-normal.woff2', weight: '700', style: 'normal' },
+  ],
   variable: '--font-fraunces',
   display: 'swap',
 });
 
-const outfit = Outfit({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
+const outfit = localFont({
+  src: [
+    { path: '../node_modules/@fontsource/outfit/files/outfit-latin-400-normal.woff2', weight: '400', style: 'normal' },
+    { path: '../node_modules/@fontsource/outfit/files/outfit-latin-500-normal.woff2', weight: '500', style: 'normal' },
+    { path: '../node_modules/@fontsource/outfit/files/outfit-latin-600-normal.woff2', weight: '600', style: 'normal' },
+  ],
   variable: '--font-outfit',
   display: 'swap',
 });
@@ -48,7 +54,6 @@ export const viewport: Viewport = {
   themeColor: '#1e4d3d',
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
   viewportFit: 'cover',
 };
 

@@ -3,6 +3,8 @@
 Document de feuille de route.  
 Aligné sur le [cahier des charges](cahier-des-charges-amani.md) et [SUITE.md](SUITE.md).
 
+Pré requis de déploiement après les correctifs du 6 octobre 2026 : configurer JWT, SMTP et origines HTTPS, vérifier PostgreSQL et la procédure de migrations sur une copie. Voir `CORRECTIONS.md` et `backend/README.md`. Aucun changement de données n'a été exécuté pendant les corrections.
+
 Ordre retenu :
 
 1. **Notifications push** (rappels événements)

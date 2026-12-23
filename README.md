@@ -6,8 +6,11 @@ Plateforme de partage artistique pour les musiciens, slameurs et poetes baha'is 
 
 - `backend/` — API NestJS (auth, artistes, oeuvres, evenements)
 - `frontend/` — Application Next.js (PWA), 4 ecrans : accueil, profil, publication, evenements
+- `mobile/` — Application Flutter (Android d'abord) ; voir `mobile/README.md` et `PLAN-FLUTTER.md`
 
 ## Demarrage rapide
+
+Node.js 20 ou plus recent est requis. Consulter `backend/README.md` pour les secrets, SMTP et migrations avant de demarrer.
 
 ### 1. Backend
 
@@ -56,7 +59,7 @@ Dans `backend/.env` :
     ADMIN_PASSWORD=motdepassefort
     ADMIN_NAME=Admin Amani
 
-Au demarrage de l'API, le compte est cree (ou mis a jour) avec le role `admin`.
+Au demarrage de l'API, le compte est cree uniquement si l'adresse est libre. Un administrateur existant garde son mot de passe ; un compte non admin portant cette adresse n'est pas promu automatiquement.
 Connecte-toi ensuite sur `/profil/moi`, puis ouvre `/admin`.
 
 ## Prochaines etapes suggerees
@@ -65,3 +68,17 @@ Connecte-toi ensuite sur `/profil/moi`, puis ouvre `/admin`.
 - Vraies notifications push pour les rappels d'evenements
 
 Voir `cahier-des-charges-amani.md` pour le detail des decisions produit.
+
+## Application Flutter — plan
+
+Le plan Android d'abord, avec Next.js et NestJS conserves, est dans [PLAN-FLUTTER.md](PLAN-FLUTTER.md). Le projet mobile n'est pas encore cree. La solution definitive des photos reste une decision distincte.
+
+## Photo de profil sur l'appareil
+
+Le champ URL avatar est remplace par un selecteur de photo dans les profils utilisateur et administrateur. La selection enregistre immediatement une miniature dans le navigateur de l'appareil, par compte, sans upload a l'API. Le fichier original reste intact dans la galerie ou les fichiers de l'utilisateur.
+
+Cette photo n'est pas partagee avec les autres utilisateurs et n'est pas synchronisee entre appareils ou adresses du site. Effacer les donnees du site efface la miniature locale, mais pas l'original. Formats acceptes : JPEG, PNG et WebP, jusqu'a 15 Mo. Les photos distantes deja fournies par Google restent le fallback tant qu'aucune photo locale n'a ete choisie ou retiree.
+
+## Correctifs de securite — 6 octobre 2026
+
+Reinitialisation par email, DTO publics, filtrage de moderation et acces aux medias corriges. Les erreurs TypeScript des icones sont resolues ; les schemas ne sont plus synchronises automatiquement en production. Details et verification dans `CORRECTIONS.md`.

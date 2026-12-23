@@ -2,11 +2,15 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Work, WorkType, ModerationStatus } from './entities/work.entity';
+import { Work, WorkType, ModerationStatus, WorkSourceType } from './entities/work.entity';
 import { CreateWorkDto } from './dto/create-work.dto';
 import { User } from '../users/entities/user.entity';
 import { ActivityService } from '../activity/activity.service';
 import { ActivityType } from '../activity/entities/activity-log.entity';
+import { publicWork } from '../common/public-dto';
+import { localUploadName } from './local-upload';
+import { readFile } from 'fs/promises';
+import { join } from 'path';
 
 @Injectable()
 export class WorksService {
@@ -17,6 +21,21 @@ export class WorksService {
   ) {}
 
   async create(dto: CreateWorkDto, artist: User) {
+    if (dto.sourceType === WorkSourceType.FILE) {
+      const filename = localUploadName(dto.fileUrl, this.config);
+      if (filename) {
+        let ownerId: string | undefined;
+        try {
+          ownerId = JSON.parse(await readFile(join(process.cwd(), 'uploads', `${filename}.owner.json`), 'utf8')).ownerId;
+        } catch { /* Les anciens uploads n'ont pas de fichier de proprietaire. */ }
+        if (ownerId !== artist.id) {
+          const ownExisting = !ownerId && await this.worksRepo.findOne({
+            where: { fileUrl: dto.fileUrl, artist: { id: artist.id } }, select: ['id'],
+          });
+          if (!ownExisting) throw new BadRequestException('Ce fichier doit etre televerse depuis ton compte.');
+        }
+      }
+    }
     const work = this.worksRepo.create({ ...dto, artist });
     const saved = await this.worksRepo.save(work);
 
@@ -58,7 +77,7 @@ export class WorksService {
 
   async findOne(id: string) {
     const work = await this.worksRepo.findOne({ where: { id }, relations: ['artist'] });
-    if (!work || work.moderationStatus === ModerationStatus.REMOVED) {
+    if (!work || work.moderationStatus !== ModerationStatus.PUBLISHED) {
       throw new NotFoundException('Oeuvre introuvable');
     }
     return this.withPublicUrls(work);
@@ -78,11 +97,13 @@ export class WorksService {
   }
 
   async incrementPlayCount(id: string) {
-    await this.worksRepo.increment({ id }, 'playCount', 1);
+    const result = await this.worksRepo.increment({ id, moderationStatus: ModerationStatus.PUBLISHED }, 'playCount', 1);
+    if (!result.affected) throw new NotFoundException('Oeuvre introuvable');
   }
 
   // Reserve a l'admin : selection editoriale hebdomadaire
   async setFeatured(id: string, isFeatured: boolean, actorId?: string) {
+    if (typeof isFeatured !== 'boolean') throw new BadRequestException('isFeatured doit etre un booleen');
     const work = await this.worksRepo.findOne({ where: { id }, relations: ['artist'] });
     if (!work) throw new NotFoundException('Oeuvre introuvable');
     if (work.moderationStatus !== ModerationStatus.PUBLISHED && isFeatured) {
@@ -159,15 +180,15 @@ export class WorksService {
   }
 
   /** Reecrit localhost → API_PUBLIC_URL pour lecture depuis telephone / LAN */
-  private withPublicUrls(work: Work): Work {
+  private withPublicUrls(work: Work) {
     const publicBase =
       this.config.get<string>('API_PUBLIC_URL') ||
       `http://localhost:${this.config.get<string>('PORT') || 3001}`;
 
     return {
-      ...work,
+      ...publicWork(work),
       fileUrl: work.fileUrl ? this.rewriteLocalhost(work.fileUrl, publicBase) : work.fileUrl,
-    } as Work;
+    };
   }
 
   private rewriteLocalhost(url: string, publicBase: string): string {

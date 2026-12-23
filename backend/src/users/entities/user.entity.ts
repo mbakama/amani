@@ -23,7 +23,7 @@ export class User {
   email: string;
 
   // Nullable : comptes crees via Google n'ont pas de mot de passe local
-  @Column({ nullable: true })
+  @Column({ nullable: true, select: false })
   passwordHash: string | null;
 
   // Identifiant Google (sub) — present si connexion via Google
@@ -50,10 +50,10 @@ export class User {
   avatarUrl: string;
 
   // Reset mot de passe (hash du token + expiration)
-  @Column({ type: 'varchar', length: 128, nullable: true })
+  @Column({ type: 'varchar', length: 128, nullable: true, select: false })
   passwordResetToken: string | null;
 
-  @Column({ type: 'timestamptz', nullable: true })
+  @Column({ type: 'timestamptz', nullable: true, select: false })
   passwordResetExpires: Date | null;
 
   // Verification communautaire (preuve d'appartenance baha'ie)

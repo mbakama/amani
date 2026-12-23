@@ -1,9 +1,12 @@
-import { IsEmail, IsOptional, IsString, IsUrl, MinLength, ValidateIf } from 'class-validator';
+import { IsEmail, IsOptional, IsString, IsUrl, MinLength, MaxLength, ValidateIf } from 'class-validator';
+import { Transform } from 'class-transformer';
 
 export class UpdateProfileDto {
   @IsOptional()
   @IsString()
   @MinLength(2)
+  @MaxLength(255)
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   fullName?: string;
 
   @IsOptional()
@@ -12,20 +15,24 @@ export class UpdateProfileDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   city?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(5000)
   bio?: string;
 
   @IsOptional()
   @ValidateIf((_, v) => v !== '' && v != null)
-  @IsUrl({ require_tld: false })
+  @IsUrl({ require_tld: false, protocols: ['http', 'https'], require_protocol: true })
+  @MaxLength(2048)
   avatarUrl?: string;
 
   @IsOptional()
   @ValidateIf((_, v) => v !== '' && v != null)
   @IsString()
   @MinLength(8)
+  @MaxLength(72)
   password?: string;
 }

@@ -2,11 +2,16 @@
   "name": "amani-backend",
   "version": "0.1.0",
   "description": "API Amani - plateforme des artistes baha'is de RDC",
+  "engines": { "node": ">=20" },
   "scripts": {
     "build": "nest build",
     "start": "nest start",
     "start:dev": "nest start --watch",
-    "start:prod": "node dist/main"
+    "start:prod": "node scripts/start-production.cjs",
+    "test": "node --test test/*.test.cjs",
+    "migration:show": "typeorm migration:show -d dist/data-source.js",
+    "migration:run": "typeorm migration:run -d dist/data-source.js",
+    "migration:revert": "typeorm migration:revert -d dist/data-source.js"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.0",
@@ -19,7 +24,9 @@
     "bcrypt": "^5.1.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
+    "dotenv": "^16.4.5",
     "google-auth-library": "^10.9.1",
+    "nodemailer": "^10.0.15",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "pg": "^8.12.0",

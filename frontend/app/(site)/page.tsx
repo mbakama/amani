@@ -13,11 +13,15 @@ const TYPE_HINT: Record<Work['type'], string> = {
 };
 
 export default async function HomePage() {
-  const [featured, recent, events] = await Promise.all([
-    apiGet<Work[]>('/works/featured').catch(() => []),
-    apiGet<Work[]>('/works').catch(() => []),
-    apiGet<EventItem[]>('/events').catch(() => []),
+  const results = await Promise.allSettled([
+    apiGet<Work[]>('/works/featured'),
+    apiGet<Work[]>('/works'),
+    apiGet<EventItem[]>('/events'),
   ]);
+  const featured = results[0].status === 'fulfilled' ? results[0].value : [];
+  const recent = results[1].status === 'fulfilled' ? results[1].value : [];
+  const events = results[2].status === 'fulfilled' ? results[2].value : [];
+  const apiUnavailable = results.some(result => result.status === 'rejected');
 
   const liveNow = events.find((e) => e.isLiveNow);
 
@@ -51,6 +55,14 @@ export default async function HomePage() {
   return (
     <main className="home-page">
       <HomeHero />
+      {apiUnavailable && (
+        <HomeSection title="Chargement incomplet">
+          <p role="status" className="text-sm text-[var(--amani-forest)]">
+            Certains contenus sont momentanément indisponibles. Réessaie dans quelques instants.
+          </p>
+          <Link href="/" className="mt-3 inline-block text-sm underline">Réessayer</Link>
+        </HomeSection>
+      )}
 
       {liveNow && (
         <HomeSection title="En direct" eyebrow="Live">
@@ -139,7 +151,9 @@ export default async function HomePage() {
         title="Dernières publications"
         subtitle="Les dernières sorties de la semaine"
       >
-        {nouveautes.length === 0 ? (
+        {results[1].status === 'rejected' ? (
+          <p role="status" className="text-sm text-[var(--amani-forest)]">Les publications n&apos;ont pas pu être chargées.</p>
+        ) : nouveautes.length === 0 ? (
           <div className="rounded-2xl border border-[#EAE8E2] bg-white px-5 py-8 text-sm text-[rgba(20,32,28,0.6)]">
             Aucune œuvre publiée pour le moment. Les artistes validés peuvent publier depuis
             l&apos;onglet Publier.
