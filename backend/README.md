@@ -29,6 +29,8 @@ Un code expire apres 10 minutes, sert une seule fois et accepte 5 essais. Renvoi
 - vide : aucune verification. L'etape 1 repond `required: false` et l'inscription se fait sans code.
 - `log` : developpement seulement, le code s'affiche dans les logs de l'API. L'API refuse de demarrer ainsi en production.
 
+Pour tester sans lire les logs, `SMS_EXPOSE_CODE=true` ajoute le champ `code` a la reponse de l'etape 1. Desactive par defaut, il exige `SMS_PROVIDER=log` et l'API refuse de demarrer ainsi en production. Ne pas l'activer sur un serveur ouvert au public, meme de test : n'importe qui pourrait valider n'importe quel numero.
+
 Pour brancher un vrai fournisseur : ecrire une classe `SmsSender` et l'ajouter dans `createSmsSender` (`src/phone-verification/sms-sender.ts`). Changer de numero depuis le profil ne demande pas encore de code, mais remet `phoneVerifiedAt` a vide.
 
 ## Configuration de production

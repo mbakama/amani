@@ -37,3 +37,22 @@ export function createSmsSender(config: ConfigService): SmsSender | null {
       throw new Error(`SMS_PROVIDER inconnu : ${provider}`);
   }
 }
+
+/**
+ * SMS_EXPOSE_CODE=true : l'API renvoie le code dans sa reponse, pour tester sans SMS.
+ * Quiconque appelle l'API peut alors valider n'importe quel numero : jamais en production,
+ * ni avec un vrai fournisseur.
+ */
+export function exposesCode(config: ConfigService): boolean {
+  const value = config.get<string>('SMS_EXPOSE_CODE')?.trim() || 'false';
+  if (value === 'false') return false;
+  if (value !== 'true') throw new Error('SMS_EXPOSE_CODE doit valoir true ou false.');
+  if (config.get<string>('NODE_ENV') === 'production') {
+    throw new Error('SMS_EXPOSE_CODE=true montre les codes a tous : interdit en production.');
+  }
+  if (config.get<string>('SMS_PROVIDER')?.trim() !== 'log') {
+    throw new Error('SMS_EXPOSE_CODE=true ne fonctionne qu\'avec SMS_PROVIDER=log.');
+  }
+  new Logger('SMS').warn('SMS_EXPOSE_CODE=true : les codes sont renvoyes par l\'API. Tests seulement.');
+  return true;
+}

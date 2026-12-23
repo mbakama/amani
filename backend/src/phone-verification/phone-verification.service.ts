@@ -13,7 +13,7 @@ import { Repository } from 'typeorm';
 import * as crypto from 'crypto';
 import { getJwtSecret } from '../config/security';
 import { PhoneCode } from './phone-code.entity';
-import { SMS_SENDER, SmsSender } from './sms-sender';
+import { SMS_SENDER, SmsSender, exposesCode } from './sms-sender';
 
 export const CODE_TTL_SECONDS = 10 * 60;
 export const RESEND_SECONDS = 60;
@@ -28,12 +28,15 @@ export const MAX_SENDS_PER_DAY = 5;
 @Injectable()
 export class PhoneVerificationService {
   private readonly logger = new Logger(PhoneVerificationService.name);
+  private readonly exposeCode: boolean;
 
   constructor(
     @InjectRepository(PhoneCode) private codes: Repository<PhoneCode>,
     @Inject(SMS_SENDER) private sender: SmsSender | null,
     private config: ConfigService,
-  ) {}
+  ) {
+    this.exposeCode = exposesCode(config); // reglage dangereux : l'API ne demarre pas
+  }
 
   get enabled() {
     return this.sender !== null;
@@ -80,6 +83,7 @@ export class PhoneVerificationService {
       phone,
       expiresInSeconds: CODE_TTL_SECONDS,
       resendInSeconds: RESEND_SECONDS,
+      ...(this.exposeCode ? { code } : {}),
     };
   }
 

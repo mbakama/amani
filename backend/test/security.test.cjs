@@ -8,7 +8,7 @@ const { validate } = require('class-validator');
 const { WorksService } = require('../dist/works/works.service');
 const { UsersService } = require('../dist/users/users.service');
 const { normalizePhone } = require('../dist/users/phone');
-const { createSmsSender } = require('../dist/phone-verification/sms-sender');
+const { createSmsSender, exposesCode } = require('../dist/phone-verification/sms-sender');
 const { AuthService } = require('../dist/auth/auth.service');
 const { PasswordResetMailService } = require('../dist/auth/password-reset-mail.service');
 const { AuthRateLimitGuard } = require('../dist/auth/auth-rate-limit.guard');
@@ -324,4 +324,16 @@ test('changer de numero annule sa verification', async () => {
   users.findByPhone = async () => null;
   assert.ok((await users.updateProfile(artist.id, { phone: '0812345678' })).phoneVerifiedAt);
   assert.equal((await users.updateProfile(artist.id, { phone: '0823456789' })).phoneVerifiedAt, null);
+});
+
+test('SMS_EXPOSE_CODE : desactive par defaut, refuse en production et sans SMS_PROVIDER=log', () => {
+  const exposed = env => exposesCode(new ConfigService(env));
+  assert.equal(exposed({}), false);
+  assert.equal(exposed({ SMS_PROVIDER: 'log' }), false);
+  assert.equal(exposed({ SMS_PROVIDER: 'log', SMS_EXPOSE_CODE: 'false', NODE_ENV: 'production' }), false);
+  assert.equal(exposed({ SMS_PROVIDER: 'log', SMS_EXPOSE_CODE: 'true' }), true);
+  assert.throws(() => exposed({ SMS_PROVIDER: 'log', SMS_EXPOSE_CODE: 'true', NODE_ENV: 'production' }), /interdit en production/);
+  assert.throws(() => exposed({ SMS_PROVIDER: 'autre', SMS_EXPOSE_CODE: 'true' }), /SMS_PROVIDER=log/);
+  assert.throws(() => exposed({ SMS_EXPOSE_CODE: 'true' }), /SMS_PROVIDER=log/);
+  assert.throws(() => exposed({ SMS_PROVIDER: 'log', SMS_EXPOSE_CODE: 'oui' }), /true ou false/);
 });
