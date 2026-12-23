@@ -1,73 +1,66 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Bell, Calendar, MapMarker, Plus, Video } from '@primeicons/react';
-import PageShell from '@/components/PageShell';
+import { Calendar } from '@primeicons/react';
+import PageHero from '@/components/PageHero';
+import Curve from '@/components/home/Curve';
 import { apiGet, type EventItem } from '@/lib/api';
-import { getSessionUser, getToken, type SessionUser } from '@/lib/auth';
+import { getToken } from '@/lib/auth';
+import { downloadEventIcs } from '@/lib/calendar';
 
-type Filter = 'all' | 'online_live' | 'in_person';
+type Filter = 'all' | EventItem['kind'];
 
-const HERO_IMAGE =
-  'https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3?auto=format&fit=crop&w=1600&q=80';
-
-const REMINDERS_KEY = 'amani_event_reminders';
-
-const FILTERS = [
-  { key: 'all' as const, label: 'Tous' },
-  { key: 'online_live' as const, label: 'En ligne' },
-  { key: 'in_person' as const, label: 'Sur place' },
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: 'all', label: 'Tous' },
+  { key: 'online_live', label: 'En ligne' },
+  { key: 'in_person', label: 'Sur place' },
 ];
 
-function loadReminders(): Set<string> {
-  if (typeof window === 'undefined') return new Set();
-  try {
-    const raw = localStorage.getItem(REMINDERS_KEY);
-    if (!raw) return new Set();
-    return new Set(JSON.parse(raw) as string[]);
-  } catch {
-    return new Set();
-  }
-}
+const PAST_PREVIEW = 6;
 
-function saveReminders(ids: Set<string>) {
-  localStorage.setItem(REMINDERS_KEY, JSON.stringify([...ids]));
-}
-
-function formatDay(date: Date) {
-  return date.toLocaleDateString('fr-FR', { day: 'numeric' });
-}
-
-function formatMonth(date: Date) {
-  return date.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '').toUpperCase();
-}
-
-function formatWhen(date: Date) {
-  return date.toLocaleString('fr-FR', {
-    weekday: 'short',
+function formatWhen(date: Date, withYear = false) {
+  const day = date.toLocaleDateString('fr-FR', {
+    weekday: 'long',
     day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
+    month: 'long',
+    ...(withYear ? { year: 'numeric' } : {}),
   });
+  if (withYear) return day;
+  const time = date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  return `${day} à ${time}`;
+}
+
+function placeOf(event: EventItem) {
+  if (event.kind === 'online_live') return 'En ligne';
+  return [event.venueAddress, event.city].filter(Boolean).join(', ');
+}
+
+/** Position de la pastille dans sa colonne, de 0 (gauche) a 1 (droite). */
+const sway = (i: number) => (1 + Math.sin(i * 1.5 - 0.9)) / 2;
+
+/** Troncon de la courbe pour une ligne : elle passe par le centre de la pastille (voir .ev-node). */
+function trackPath(i: number, count: number) {
+  const x = (n: number) => 33.33 + sway(n) * 33.33;
+  const here = x(i);
+  const top = i === 0 ? here : (x(i - 1) + here) / 2;
+  const bottom = i === count - 1 ? here : (here + x(i + 1)) / 2;
+  return `M${top},0 Q${here},20 ${here},50 Q${here},80 ${bottom},100`;
 }
 
 export default function EventsPage() {
   const router = useRouter();
   const [events, setEvents] = useState<EventItem[]>([]);
   const [pastEvents, setPastEvents] = useState<EventItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [filter, setFilter] = useState<Filter>('all');
-  const [session, setSession] = useState<SessionUser | null>(null);
-  const [reminders, setReminders] = useState<Set<string>>(new Set());
+  const [showAllPast, setShowAllPast] = useState(false);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
 
   const load = useCallback(async () => {
-    setLoading(true);
-    setMessage('');
+    setStatus('loading');
     try {
       const [upcomingList, pastList] = await Promise.all([
         apiGet<EventItem[]>('/events'),
@@ -75,84 +68,25 @@ export default function EventsPage() {
       ]);
       setEvents(upcomingList);
       setPastEvents(pastList);
+      setStatus('ready');
     } catch {
-      setEvents([]);
-      setPastEvents([]);
-      setMessage('Impossible de charger les événements.');
-    } finally {
-      setLoading(false);
+      setStatus('error');
     }
   }, []);
 
   useEffect(() => {
-    setSession(getSessionUser());
-    setReminders(loadReminders());
     void load();
   }, [load]);
 
-  const canAnnounce = useMemo(() => {
-    if (!session) return false;
-    if (session.role === 'admin') return true;
-    return session.role === 'artist' && session.verificationStatus === 'verified';
-  }, [session]);
-
-  const stats = useMemo(() => {
-    const online = events.filter((e) => e.kind === 'online_live').length;
-    const inPerson = events.filter((e) => e.kind === 'in_person').length;
-    return [
-      {
-        key: 'total',
-        label: 'À venir',
-        value: events.length,
-        icon: Calendar,
-        tone: 'forest' as const,
-      },
-      {
-        key: 'online',
-        label: 'En ligne',
-        value: online,
-        icon: Video,
-        tone: 'slate' as const,
-      },
-      {
-        key: 'place',
-        label: 'Sur place',
-        value: inPerson,
-        icon: MapMarker,
-        tone: 'bronze' as const,
-      },
-    ];
-  }, [events]);
-
-  const filtered = useMemo(() => {
-    if (filter === 'all') return events;
-    return events.filter((e) => e.kind === filter);
-  }, [events, filter]);
-
-  const filteredPast = useMemo(() => {
-    if (filter === 'all') return pastEvents;
-    return pastEvents.filter((e) => e.kind === filter);
-  }, [pastEvents, filter]);
-
-  const liveNow = useMemo(
-    () => filtered.find((e) => e.isLiveNow) ?? events.find((e) => e.isLiveNow),
-    [filtered, events],
+  const live = useMemo(() => events.filter((e) => e.isLiveNow), [events]);
+  const upcoming = useMemo(() => events.filter((e) => !e.isLiveNow), [events]);
+  const shown = useMemo(
+    () => (filter === 'all' ? upcoming : upcoming.filter((e) => e.kind === filter)),
+    [upcoming, filter],
   );
-
-  const upcoming = useMemo(
-    () => filtered.filter((e) => !e.isLiveNow || e.id !== liveNow?.id),
-    [filtered, liveNow],
-  );
-
-  function toggleReminder(id: string) {
-    setReminders((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      saveReminders(next);
-      return next;
-    });
-  }
+  const countFor = (key: Filter) =>
+    key === 'all' ? upcoming.length : upcoming.filter((e) => e.kind === key).length;
+  const shownPast = showAllPast ? pastEvents : pastEvents.slice(0, PAST_PREVIEW);
 
   async function handleJoin(event: EventItem) {
     const token = getToken();
@@ -164,10 +98,7 @@ export default function EventsPage() {
     setJoiningId(event.id);
     setMessage('');
     try {
-      const res = await apiGet<{ streamUrl?: string; title?: string }>(
-        `/events/${event.id}/join`,
-        token,
-      );
+      const res = await apiGet<{ streamUrl?: string }>(`/events/${event.id}/join`, token);
       if (!res.streamUrl) {
         setMessage('Pas de lien de diffusion pour cet événement.');
         return;
@@ -180,201 +111,192 @@ export default function EventsPage() {
     }
   }
 
-  function renderEventCard(e: EventItem, opts?: { past?: boolean }) {
-    const date = new Date(e.startsAt);
-    const reminded = reminders.has(e.id);
-    const isOnline = e.kind === 'online_live';
-    const tone = isOnline ? 'online' : 'place';
-    const isPast = Boolean(opts?.past);
-
-    return (
-      <article key={e.id} className={`events-card is-${tone}${isPast ? ' is-past' : ''}`}>
-        <div className="events-card-date">
-          <span className="events-card-month">{formatMonth(date)}</span>
-          <span className="events-card-day">{formatDay(date)}</span>
-        </div>
-
-        <div className="events-card-body">
-          <p className="events-card-title">{e.title}</p>
-          <p className="events-card-host">{e.organizer.fullName}</p>
-          <p className="events-card-when-plain">{formatWhen(date)}</p>
-          <p className="events-card-meta-line">
-            <span className="events-meta-host">{e.organizer.fullName}</span>
-            <span className="events-meta-sep" aria-hidden>
-              ·
-            </span>
-            <span>{e.city}</span>
-            <span aria-hidden>·</span>
-            <span className={`events-kind is-${tone}`}>
-              {isOnline ? 'En ligne' : 'Sur place'}
-            </span>
-            {isPast && (
-              <>
-                <span aria-hidden>·</span>
-                <span className="events-kind is-past-label">Passé</span>
-              </>
-            )}
-          </p>
-          <p className="events-card-when">
-            <Calendar size={13} aria-hidden />
-            <span>{formatWhen(date)}</span>
-          </p>
-
-          {!isOnline && e.venueAddress && (
-            <p className="events-card-venue">{e.venueAddress}</p>
-          )}
-
-          {!isPast && isOnline && e.isLiveNow && (
-            <button
-              type="button"
-              onClick={() => void handleJoin(e)}
-              disabled={joiningId === e.id}
-              className="events-card-join"
-            >
-              {joiningId === e.id ? 'Ouverture…' : 'Rejoindre'}
-            </button>
-          )}
-        </div>
-
-        {!isPast && (
-          <button
-            type="button"
-            aria-label={reminded ? 'Retirer le rappel' : 'Activer un rappel'}
-            aria-pressed={reminded}
-            onClick={() => toggleReminder(e.id)}
-            className={`events-bell ${reminded ? 'is-on' : ''} is-${tone}`}
-          >
-            <Bell size={16} aria-hidden />
-          </button>
-        )}
-      </article>
-    );
-  }
-
   return (
-    <PageShell>
-      <main className="events-page pb-24 md:pb-12">
-        <header className="events-hero">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={HERO_IMAGE} alt="" className="events-hero-img" />
-          <div className="events-hero-scrim" />
-          <div className="events-hero-copy">
-            <h1 className="events-hero-title">Événements</h1>
-            <p className="events-hero-sub">
-              Lives en ligne et rencontres sur place, au rythme de la communauté.
-            </p>
-          </div>
-        </header>
+    <main className="home-page ev-page">
+      <PageHero
+        title="Événements"
+        text="Lives en ligne et rencontres sur place, au rythme de la communauté."
+        image="/hero/evenements.webp"
+        alt="Artiste sur scène, la main levée"
+        position="object-[center_30%]"
+      >
+        <Link href="/publier?type=evenement" className="home-cta-primary mt-6">
+          Annoncer un événement
+        </Link>
+      </PageHero>
 
-        <div className="events-panel">
-          <div className="events-stats" aria-label="Résumé des événements">
-            {stats.map((s) => {
-              const Icon = s.icon;
-              return (
-                <div key={s.key} className={`events-stat is-${s.tone}`}>
-                  <span className="events-stat-icon" aria-hidden>
-                    <Icon size={18} />
-                  </span>
-                  <div>
-                    <p className="events-stat-label">{s.label}</p>
-                    <p className="events-stat-value">{s.value}</p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+      <div className="mx-auto w-full max-w-[1100px] px-4 pb-12 pt-6 sm:px-5 md:px-8 md:pb-16">
+        {message && (
+          <p role="alert" className="mb-5 text-[15px] text-[#a32d2d]">
+            {message}
+          </p>
+        )}
 
-          <div className="events-toolbar">
-            <div className="events-filters" role="tablist" aria-label="Filtrer par type">
-              {FILTERS.map((f) => (
-                <button
-                  key={f.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={filter === f.key}
-                  onClick={() => setFilter(f.key)}
-                  className={`events-filter ${filter === f.key ? 'is-active' : ''}`}
-                >
-                  {f.label}
-                </button>
-              ))}
+        {live.map((e) => (
+          <section
+            key={e.id}
+            aria-label="En ce moment"
+            className="home-live mb-4 flex flex-col gap-5 bg-white p-6 md:flex-row md:items-center md:justify-between md:px-10 md:py-7"
+          >
+            <div className="min-w-0">
+              <p className="flex items-center gap-2.5 text-sm font-medium text-[#b03f2f]">
+                <span className="home-live-dot" aria-hidden />
+                {e.kind === 'online_live' ? `En direct de ${e.city}` : 'En ce moment, sur place'}
+              </p>
+              <h2 className="mt-1.5 font-display text-2xl font-semibold leading-tight md:text-[1.75rem]">
+                {e.title}
+              </h2>
+              <p className="mt-1.5 text-[15px] text-[rgba(20,32,28,0.7)]">
+                Avec {e.organizer.fullName}
+                {e.kind === 'in_person' && `, ${placeOf(e)}`}
+              </p>
             </div>
+            {e.kind === 'online_live' && (
+              <button
+                type="button"
+                onClick={() => void handleJoin(e)}
+                disabled={joiningId === e.id}
+                className="home-btn-forest w-fit flex-shrink-0 disabled:opacity-60"
+              >
+                {joiningId === e.id ? 'Ouverture…' : 'Rejoindre'}
+              </button>
+            )}
+          </section>
+        ))}
 
-            {canAnnounce ? (
-              <Link href="/publier" className="events-announce">
-                <Plus size={16} aria-hidden />
-                <span>Annoncer</span>
-              </Link>
-            ) : (
-              <Link href="/publier" className="events-announce is-ghost">
-                Annoncer
-              </Link>
+        <section className={`ev-layout ${live.length > 0 ? 'mt-10 md:mt-14' : ''}`}>
+          <div className="ev-side">
+            <h2 className="font-display text-[1.6rem] font-semibold leading-tight tracking-tight md:text-[2.25rem]">
+              À venir
+            </h2>
+            {upcoming.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filtrer les événements">
+                {FILTERS.map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    aria-pressed={filter === f.key}
+                    onClick={() => setFilter(f.key)}
+                    className={`rounded-full border px-4 py-2 text-sm font-medium transition ${
+                      filter === f.key
+                        ? 'border-[var(--amani-forest)] bg-[var(--amani-forest)] text-white'
+                        : 'border-[rgba(30,77,61,0.14)] bg-white text-[rgba(20,32,28,0.75)] hover:border-[rgba(30,77,61,0.35)]'
+                    }`}
+                  >
+                    {f.label} ({countFor(f.key)})
+                  </button>
+                ))}
+              </div>
             )}
           </div>
 
-          {message && <p className="events-message">{message}</p>}
-
-          {loading ? (
-            <p className="events-loading">Chargement…</p>
+          {status === 'loading' ? (
+            <p role="status" className="py-6 text-[15px] text-[rgba(20,32,28,0.7)]">
+              Chargement des événements…
+            </p>
+          ) : status === 'error' ? (
+            <div role="alert" className="home-live bg-white p-6 md:px-10">
+              <p className="text-[15px]">Les événements n&apos;ont pas pu être chargés. Vérifie ta connexion.</p>
+              <button type="button" onClick={() => void load()} className="home-btn-forest mt-4">
+                Réessayer
+              </button>
+            </div>
+          ) : shown.length === 0 ? (
+            <p className="home-live bg-white p-6 text-[15px] text-[rgba(20,32,28,0.75)] md:px-10">
+              {upcoming.length > 0
+                ? 'Aucun événement de ce type pour le moment.'
+                : 'Rien de prévu pour le moment. Les prochains lives et rencontres apparaîtront ici.'}
+            </p>
           ) : (
-            <div className="events-fade">
-              {liveNow && (
-                <section className="events-live-section">
-                  <div className="events-live-label">
-                    <span className="home-live-dot" aria-hidden />
-                    <span>En direct</span>
-                  </div>
-                  <div className="events-live">
-                    <p className="events-live-title">{liveNow.title}</p>
-                    <p className="events-live-meta">
-                      {liveNow.organizer.fullName} · {liveNow.city}
-                      {liveNow.kind === 'online_live' ? ' · Live en ligne' : ' · Sur place'}
-                    </p>
-                    {liveNow.kind === 'online_live' ? (
+            <ol>
+              {shown.map((e, i) => {
+                const date = new Date(e.startsAt);
+                return (
+                  <li key={e.id} className="ev-row">
+                    <div className="ev-track" style={{ '--sway': sway(i) } as CSSProperties}>
+                      <svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none">
+                        <path d={trackPath(i, shown.length)} vectorEffect="non-scaling-stroke" />
+                      </svg>
+                      <span aria-hidden className={`ev-node ${e.kind === 'in_person' ? 'is-place' : ''}`}>
+                        <span className="font-display text-[1.4rem] font-semibold leading-none md:text-[1.75rem]">
+                          {date.getDate()}
+                        </span>
+                        <span className="mt-0.5 text-xs leading-none md:text-[13px]">
+                          {date.toLocaleDateString('fr-FR', { month: 'short' })}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="ev-body">
+                      <div className="min-w-0">
+                        <h3 className="font-display text-[1.2rem] font-semibold leading-snug md:text-[1.4rem]">
+                          {e.title}
+                        </h3>
+                        <p className="mt-1 text-[15px] text-[rgba(20,32,28,0.8)] first-letter:uppercase">
+                          <time dateTime={date.toISOString()}>{formatWhen(date)}</time>
+                        </p>
+                        <p className="mt-0.5 text-[15px] text-[rgba(20,32,28,0.65)]">
+                          <span
+                            className={`font-medium ${
+                              e.kind === 'in_person' ? 'text-[#7d5a37]' : 'text-[var(--amani-forest)]'
+                            }`}
+                          >
+                            {placeOf(e)}
+                          </span>
+                          , avec {e.organizer.fullName}
+                        </p>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => void handleJoin(liveNow)}
-                        disabled={joiningId === liveNow.id}
-                        className="events-live-join"
+                        onClick={() => downloadEventIcs(e)}
+                        className="ev-agenda"
+                        aria-label={`Ajouter à mon agenda : ${e.title}`}
                       >
-                        {joiningId === liveNow.id ? 'Ouverture…' : 'Rejoindre'}
+                        <Calendar size={16} aria-hidden />
+                        Ajouter à mon agenda
                       </button>
-                    ) : (
-                      liveNow.venueAddress && (
-                        <p className="events-card-venue mt-3">{liveNow.venueAddress}</p>
-                      )
-                    )}
-                  </div>
-                </section>
-              )}
-
-              <section>
-                <h2 className="events-section-title">À venir</h2>
-
-                {upcoming.length === 0 ? (
-                  <p className="events-empty">
-                    Aucun événement programmé pour le moment.
-                    {canAnnounce ? ' Annonce un live depuis Publier.' : ' Reviens bientôt.'}
-                  </p>
-                ) : (
-                  <div className="events-registry">
-                    {upcoming.map((e) => renderEventCard(e))}
-                  </div>
-                )}
-              </section>
-
-              {filteredPast.length > 0 && (
-                <section className="events-past-section">
-                  <h2 className="events-section-title">Passés</h2>
-                  <div className="events-registry">
-                    {filteredPast.map((e) => renderEventCard(e, { past: true }))}
-                  </div>
-                </section>
-              )}
-            </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
           )}
+        </section>
+      </div>
+
+      {pastEvents.length > 0 && (
+        <div className="home-closing text-[var(--amani-mist)]">
+          <Curve shape="fall" />
+          <div className="bg-[var(--amani-mist)] text-[var(--amani-ink)]">
+            <section className="mx-auto w-full max-w-[1100px] px-4 pb-14 pt-6 sm:px-5 md:px-8 md:pb-20">
+              <h2 className="font-display text-[1.6rem] font-semibold leading-tight tracking-tight md:text-[2.25rem]">
+                Déjà passés
+              </h2>
+              <ul className="mt-6 grid gap-x-12 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
+                {shownPast.map((e) => (
+                  <li key={e.id}>
+                    <p className="font-display text-lg font-semibold leading-snug">{e.title}</p>
+                    <p className="mt-0.5 text-sm text-[rgba(20,32,28,0.7)] first-letter:uppercase">
+                      {formatWhen(new Date(e.startsAt), true)}
+                    </p>
+                    <p className="text-sm text-[rgba(20,32,28,0.7)]">
+                      {e.kind === 'online_live' ? 'En ligne' : e.city}, avec {e.organizer.fullName}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              {pastEvents.length > PAST_PREVIEW && !showAllPast && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllPast(true)}
+                  className="mt-8 text-[15px] font-medium text-[var(--amani-forest)] underline decoration-[var(--amani-bronze)] decoration-2 underline-offset-[6px]"
+                >
+                  Voir les {pastEvents.length - PAST_PREVIEW} autres
+                </button>
+              )}
+            </section>
+          </div>
         </div>
-      </main>
-    </PageShell>
+      )}
+    </main>
   );
 }

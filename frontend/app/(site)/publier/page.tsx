@@ -1,15 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
-import PageShell from '@/components/PageShell';
-import {
-  BroadcastIcon,
-  LinkIcon,
-  MusicIcon,
-  UploadIcon,
-} from '@/components/icons/MediaIcons';
-import { apiGet, apiPost, apiUpload, type UserProfile, type WorkType } from '@/lib/api';
+import { Check, Upload } from '@primeicons/react';
+import PageHero from '@/components/PageHero';
+import KindPicker, { type PublishKind } from '@/components/publish/KindPicker';
+import PublishPreview from '@/components/publish/PublishPreview';
+import { apiGet, apiPost, apiUpload, type EventItem, type UserProfile } from '@/lib/api';
 import {
   clearSession,
   getSessionUser,
@@ -17,48 +14,51 @@ import {
   updateSessionUser,
   type SessionUser,
 } from '@/lib/auth';
+import { checkMediaFile, formatSize, readDuration } from '@/lib/mediaFile';
 
-type Mode = 'file' | 'link' | 'live';
-type LiveKind = 'online_live' | 'in_person';
+type Source = 'file' | 'link';
+type Gate = 'loading' | 'auth' | 'visitor' | 'pending' | 'rejected' | 'blocked' | 'ok';
 
-const HERO_IMAGE =
-  'https://images.unsplash.com/photo-1511379938547-c1f69419868d?auto=format&fit=crop&w=1600&q=80';
+const TITLE_HINT: Record<PublishKind, string> = {
+  music: 'Ex. Prière du matin',
+  slam: 'Ex. Lettre à Kinshasa',
+  poem: 'Ex. Le fleuve parle',
+  event: 'Ex. Soirée de prière chantée',
+};
 
-const MODES: {
-  key: Mode;
-  label: string;
-  hint: string;
-  hintMobile: string;
-  Icon: typeof UploadIcon;
-}[] = [
-  {
-    key: 'file',
-    label: 'Fichier',
-    hint: 'Audio ou vidéo',
-    hintMobile: 'Audio ou vidéo',
-    Icon: UploadIcon,
+const GATES: Record<
+  Exclude<Gate, 'loading' | 'ok'>,
+  { title: string; body: string; actions: { href: string; label: string }[] }
+> = {
+  auth: {
+    title: 'Connecte-toi pour publier',
+    body: "La publication est réservée aux artistes. Crée ton compte artiste : un administrateur le valide, puis tu peux partager tes œuvres et annoncer tes événements.",
+    actions: [
+      { href: '/connexion', label: 'Se connecter' },
+      { href: '/inscription', label: 'Créer un compte' },
+    ],
   },
-  {
-    key: 'link',
-    label: 'Lien',
-    hint: 'YouTube, Spotify…',
-    hintMobile: 'Spotify, YouTube',
-    Icon: LinkIcon,
+  visitor: {
+    title: 'Il te faut un compte artiste',
+    body: 'Avec ton compte visiteur, tu peux écouter les œuvres et rejoindre les lives. Pour publier, inscris-toi en tant qu’artiste.',
+    actions: [{ href: '/inscription', label: 'Créer un compte artiste' }],
   },
-  {
-    key: 'live',
-    label: 'Live',
-    hint: 'Annoncer un événement',
-    hintMobile: 'Annoncer event',
-    Icon: BroadcastIcon,
+  pending: {
+    title: 'Ton compte est en cours de validation',
+    body: "Un administrateur vérifie ta demande. Tu pourras publier dès qu'elle sera acceptée.",
+    actions: [{ href: '/profil/moi', label: 'Voir mon profil' }],
   },
-];
-
-const WORK_TYPES: { key: WorkType; label: string }[] = [
-  { key: 'music', label: 'Musique' },
-  { key: 'slam', label: 'Slam' },
-  { key: 'poem', label: 'Poème' },
-];
+  rejected: {
+    title: "Ta demande artiste n'a pas été acceptée",
+    body: "Contacte l'équipe Amani si tu penses que c'est une erreur.",
+    actions: [{ href: '/', label: "Retour à l'accueil" }],
+  },
+  blocked: {
+    title: 'Ton compte artiste est bloqué',
+    body: "Tu ne peux plus publier pour le moment. Contacte l'équipe Amani pour en savoir plus.",
+    actions: [{ href: '/', label: "Retour à l'accueil" }],
+  },
+};
 
 function toSessionUser(profile: UserProfile): SessionUser {
   return {
@@ -69,36 +69,57 @@ function toSessionUser(profile: UserProfile): SessionUser {
   };
 }
 
+function gateFor(session: SessionUser | null): Gate {
+  if (!session) return 'auth';
+  if (session.role === 'admin') return 'ok';
+  if (session.role === 'visitor') return 'visitor';
+  if (session.verificationStatus === 'verified') return 'ok';
+  return session.verificationStatus;
+}
+
+/** Date locale au format attendu par datetime-local. */
+function localInputValue(date: Date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 export default function PublishPage() {
   const [session, setSession] = useState<SessionUser | null>(null);
   const [ready, setReady] = useState(false);
-  const [mode, setMode] = useState<Mode>('file');
-  const [workType, setWorkType] = useState<WorkType>('music');
+
+  const [kind, setKind] = useState<PublishKind>('music');
+  const [source, setSource] = useState<Source>('file');
   const [title, setTitle] = useState('');
   const [style, setStyle] = useState('');
   const [city, setCity] = useState('');
   const [externalUrl, setExternalUrl] = useState('');
-  const [fileUrl, setFileUrl] = useState('');
-  const [fileName, setFileName] = useState('');
-  const [localFile, setLocalFile] = useState<File | null>(null);
-  const [textContent, setTextContent] = useState('');
-  const [liveKind, setLiveKind] = useState<LiveKind>('online_live');
+  const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState('');
+  const [dragging, setDragging] = useState(false);
+  const [text, setText] = useState('');
+  const [eventKind, setEventKind] = useState<EventItem['kind']>('online_live');
   const [startsAt, setStartsAt] = useState('');
+  const [minDate, setMinDate] = useState('');
   const [streamUrl, setStreamUrl] = useState('');
   const [venueAddress, setVenueAddress] = useState('');
-  const [status, setStatus] = useState<'idle' | 'sending' | 'done' | 'error'>('idle');
-  const [message, setMessage] = useState('');
+
+  const [sending, setSending] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  const [published, setPublished] = useState<{ title: string; kind: PublishKind } | null>(null);
+  // Evite de renvoyer un gros fichier si seule la derniere etape a echoue.
+  const uploaded = useRef<{ file: File; url: string } | null>(null);
+  const doneRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
+    setMinDate(localInputValue(new Date()));
+    if (new URLSearchParams(window.location.search).get('type') === 'evenement') setKind('event');
+
     const token = getToken();
-    const cached = getSessionUser();
     if (!token) {
-      setSession(null);
       setReady(true);
       return;
     }
-
-    if (cached) setSession(cached);
+    setSession(getSessionUser());
 
     void apiGet<UserProfile>('/users/me', token)
       .then((me) => {
@@ -106,448 +127,472 @@ export default function PublishPage() {
         updateSessionUser(next);
         setSession(next);
       })
-      .catch(() => {
-        clearSession();
-        setSession(null);
+      .catch((err) => {
+        // Seule une session expiree deconnecte : une coupure reseau garde la session.
+        if (err instanceof Error && err.message === 'Unauthorized') {
+          clearSession();
+          setSession(null);
+        }
       })
       .finally(() => setReady(true));
   }, []);
 
-  const canPublish = useMemo(() => {
-    if (!session) return false;
-    if (session.role === 'admin') return true;
-    return session.role === 'artist' && session.verificationStatus === 'verified';
-  }, [session]);
+  useEffect(() => {
+    if (published) doneRef.current?.focus();
+  }, [published]);
 
-  const gate = useMemo(() => {
-    if (!ready) return 'loading' as const;
-    if (!session || !getToken()) return 'auth' as const;
-    if (session.role === 'visitor') return 'visitor' as const;
-    if (session.role === 'artist' && session.verificationStatus === 'pending') return 'pending' as const;
-    if (session.role === 'artist' && session.verificationStatus === 'rejected') return 'rejected' as const;
-    if (!canPublish) return 'auth' as const;
-    return 'ok' as const;
-  }, [ready, session, canPublish]);
+  const gate: Gate = ready ? gateFor(session) : 'loading';
+  const isEvent = kind === 'event';
+  const date = useMemo(() => (startsAt ? new Date(startsAt) : null), [startsAt]);
+
+  function chooseFile(next: File | null) {
+    const problem = next ? checkMediaFile(next) : '';
+    setFileError(problem);
+    setFile(problem ? null : next);
+  }
 
   function resetForm() {
     setTitle('');
     setStyle('');
     setCity('');
     setExternalUrl('');
-    setFileUrl('');
-    setFileName('');
-    setLocalFile(null);
-    setTextContent('');
+    setFile(null);
+    setText('');
     setStartsAt('');
     setStreamUrl('');
     setVenueAddress('');
+    uploaded.current = null;
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function publishEvent(token: string) {
+    await apiPost(
+      '/events',
+      {
+        title: title.trim(),
+        kind: eventKind,
+        city: city.trim(),
+        startsAt: new Date(startsAt).toISOString(),
+        ...(eventKind === 'online_live'
+          ? { streamUrl: streamUrl.trim() }
+          : { venueAddress: venueAddress.trim() }),
+      },
+      token,
+    );
+  }
+
+  async function publishWork(token: string) {
+    let content: Record<string, unknown>;
+
+    if (source === 'link') {
+      content = { sourceType: 'link', externalUrl: externalUrl.trim() };
+    } else if (kind === 'poem') {
+      content = { sourceType: 'text', textContent: text.trim() };
+    } else {
+      if (!file) throw new Error('Choisis un fichier audio ou vidéo.');
+      const durationSeconds = await readDuration(file);
+      if (uploaded.current?.file !== file) {
+        setProgress(0);
+        const res = await apiUpload<{ fileUrl: string }>('/works/upload', file, token, setProgress);
+        uploaded.current = { file, url: res.fileUrl };
+      }
+      content = { sourceType: 'file', fileUrl: uploaded.current.url, durationSeconds };
+    }
+
+    await apiPost(
+      '/works',
+      {
+        type: kind,
+        title: title.trim(),
+        style: style.trim() || undefined,
+        city: city.trim() || undefined,
+        ...content,
+      },
+      token,
+    );
+  }
+
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const token = getToken();
-    if (!token || !canPublish) return;
-
-    setStatus('sending');
-    setMessage('');
-
+    if (!token) {
+      setSession(null);
+      return;
+    }
+    setSending(true);
+    setError('');
     try {
-      if (mode === 'live') {
-        if (!title.trim() || !city.trim() || !startsAt) {
-          throw new Error('Titre, ville et date sont requis pour un live.');
-        }
-        await apiPost(
-          '/events',
-          {
-            title: title.trim(),
-            kind: liveKind,
-            city: city.trim(),
-            startsAt: new Date(startsAt).toISOString(),
-            ...(liveKind === 'online_live' && streamUrl ? { streamUrl: streamUrl.trim() } : {}),
-            ...(liveKind === 'in_person' && venueAddress
-              ? { venueAddress: venueAddress.trim() }
-              : {}),
-          },
-          token,
-        );
-        setMessage('Événement annoncé. Il apparaîtra dans le calendrier.');
-      } else {
-        if (!title.trim()) throw new Error('Le titre est requis.');
-        if (mode === 'link' && !externalUrl.trim()) {
-          throw new Error('Colle le lien de ta publication.');
-        }
-        if (mode === 'file' && workType !== 'poem' && !localFile && !fileUrl.trim()) {
-          throw new Error('Choisis un fichier audio/vidéo, ou colle une URL https.');
-        }
-        if (workType === 'poem' && mode === 'file' && !textContent.trim()) {
-          throw new Error('Écris le texte de ton poème, ou passe en mode Lien.');
-        }
-
-        let uploadedUrl = fileUrl.trim();
-        if (mode === 'file' && localFile) {
-          setMessage('Envoi du fichier…');
-          const uploaded = await apiUpload<{ fileUrl: string }>(
-            '/works/upload',
-            localFile,
-            token,
-          );
-          uploadedUrl = uploaded.fileUrl;
-        }
-
-        await apiPost(
-          '/works',
-          {
-            type: workType,
-            title: title.trim(),
-            style: style.trim() || undefined,
-            city: city.trim() || undefined,
-            sourceType: mode === 'link' ? 'link' : workType === 'poem' && textContent ? 'text' : 'file',
-            ...(mode === 'link' ? { externalUrl: externalUrl.trim() } : {}),
-            ...(mode === 'file' && uploadedUrl ? { fileUrl: uploadedUrl } : {}),
-            ...(textContent.trim() ? { textContent: textContent.trim() } : {}),
-          },
-          token,
-        );
-        setMessage('Publication en ligne. Tu peux écouter depuis Nouveautés.');
-      }
-
-      setStatus('done');
+      if (!title.trim()) throw new Error('Donne un titre à ta publication.');
+      if (isEvent) await publishEvent(token);
+      else await publishWork(token);
+      setPublished({ title: title.trim(), kind });
       resetForm();
     } catch (err) {
-      setStatus('error');
-      setMessage(err instanceof Error ? err.message : 'La publication a échoué. Réessaie.');
+      setError(err instanceof Error ? err.message : 'La publication a échoué. Réessaie.');
+    } finally {
+      setSending(false);
+      setProgress(null);
     }
   }
 
   return (
-    <PageShell>
-      <main className="publish-page pb-24 md:pb-12">
-        <header className="publish-hero">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={HERO_IMAGE} alt="" className="publish-hero-img" />
-          <div className="publish-hero-scrim" />
-          <div className="publish-hero-copy">
-            <p className="publish-hero-eyebrow">Amani Studio</p>
-            <h1 className="publish-hero-title">
-              <span className="md:hidden">Amani Publier</span>
-              <span className="hidden md:inline">Publier un contenu</span>
-            </h1>
-            <p className="publish-hero-sub">
-              Partage un morceau, un texte, ou annonce un live pour la communauté.
+    <main className="home-page ev-page">
+      <PageHero
+        title="Publier"
+        text="Ta voix compte. Partage un morceau, un slam, un poème, ou invite la communauté à un événement."
+        image="/hero/amani-image.webp"
+        alt="Microphone de scène"
+        position="object-[30%_30%] md:object-[center_32%]"
+      />
+
+      <div className="mx-auto w-full max-w-[1100px] px-4 pb-14 pt-6 sm:px-5 md:px-8 md:pb-20">
+        {gate === 'loading' ? (
+          <p role="status" className="py-6 text-[15px] text-[rgba(20,32,28,0.7)]">
+            Chargement…
+          </p>
+        ) : gate !== 'ok' ? (
+          <section className="home-live bg-white p-6 md:p-10">
+            <h2 className="font-display text-[1.6rem] font-semibold leading-tight tracking-tight md:text-[2rem]">
+              {GATES[gate].title}
+            </h2>
+            <p className="mt-3 max-w-[58ch] text-base leading-relaxed text-[rgba(20,32,28,0.75)]">
+              {GATES[gate].body}
             </p>
-          </div>
-        </header>
-
-        <div className="publish-panel">
-          {gate === 'loading' && <p className="publish-loading">Chargement…</p>}
-
-          {gate === 'auth' && (
-            <Gate
-              title="Connecte-toi pour publier"
-              body="La publication est réservée aux artistes vérifiés. Connecte-toi ou crée un compte artiste."
-              actionHref="/connexion"
-              actionLabel="Se connecter"
-            />
-          )}
-
-          {gate === 'visitor' && (
-            <Gate
-              title="Compte artiste requis"
-              body="Les visiteurs peuvent écouter et rejoindre les lives. Pour publier, inscris-toi en tant qu'artiste."
-              actionHref="/inscription"
-              actionLabel="Créer un compte artiste"
-            />
-          )}
-
-          {gate === 'pending' && (
-            <Gate
-              title="Validation en cours"
-              body="Ton compte artiste attend la vérification d'un administrateur. Tu pourras publier ensuite."
-              actionHref="/profil/moi"
-              actionLabel="Voir mon profil"
-              tone="warn"
-            />
-          )}
-
-          {gate === 'rejected' && (
-            <Gate
-              title="Compte non valide"
-              body="Ta demande artiste n'a pas été acceptée. Contacte l'équipe Amani si besoin."
-              actionHref="/"
-              actionLabel="Retour à l'accueil"
-              tone="danger"
-            />
-          )}
-
-          {gate === 'ok' && (
-            <form onSubmit={handleSubmit} className="publish-fade publish-form">
-              <section>
-                <p className="publish-label">Mode</p>
-                <div className="publish-modes" role="tablist" aria-label="Mode de publication">
-                  {MODES.map((m) => (
-                    <button
-                      key={m.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={mode === m.key}
-                      onClick={() => {
-                        setMode(m.key);
-                        setStatus('idle');
-                        setMessage('');
-                      }}
-                      className={`publish-mode ${mode === m.key ? 'is-active' : ''}`}
-                    >
-                      <span className="publish-mode-icon" aria-hidden>
-                        <m.Icon size={20} />
-                      </span>
-                      <span className="publish-mode-label">{m.label}</span>
-                      <span className="publish-mode-hint">
-                        <span className="md:hidden">{m.hintMobile}</span>
-                        <span className="hidden md:inline">{m.hint}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-
-              {mode !== 'live' && (
-                <section>
-                  <p className="publish-label">
-                    <span className="md:hidden">Type</span>
-                    <span className="hidden md:inline">Type de contenu</span>
-                  </p>
-                  <div className="publish-types" role="group" aria-label="Type de contenu">
-                    {WORK_TYPES.map((t) => (
-                      <button
-                        key={t.key}
-                        type="button"
-                        onClick={() => setWorkType(t.key)}
-                        className={`publish-type ${workType === t.key ? 'is-active' : ''}`}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {mode === 'file' && workType !== 'poem' && (
-                <div className="publish-drop">
-                  <label className="publish-drop-label">
-                    <input
-                      type="file"
-                      accept="audio/*,video/mp4,.mp3,.wav,.m4a,.ogg,.webm"
-                      className="sr-only"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0] ?? null;
-                        setLocalFile(file);
-                        setFileName(file?.name || '');
-                        if (file) setFileUrl('');
-                      }}
-                    />
-                    <span className="publish-drop-icon" aria-hidden>
-                      <MusicIcon size={22} />
-                    </span>
-                    <p className="publish-drop-title">
-                      {fileName || 'Choisir un fichier audio ou vidéo'}
-                    </p>
-                    <p className="publish-drop-hint">
-                      <span className="md:hidden">MP3, WAV, MP4 · 200 Mo max</span>
-                      <span className="hidden md:inline">
-                        MP3, WAV, MP4 - 200 Mo max — envoyé au serveur à la publication
-                      </span>
-                    </p>
-                  </label>
-                  <div className="publish-drop-url">
-                    <Field
-                      label="Ou URL audio (optionnel)"
-                      value={fileUrl}
-                      onChange={(v) => {
-                        setFileUrl(v);
-                        if (v.trim()) {
-                          setLocalFile(null);
-                          setFileName('');
-                        }
-                      }}
-                      placeholder="https://…/morceau.mp3"
-                      type="url"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {mode === 'file' && workType === 'poem' && (
-                <label className="publish-field">
-                  <span className="publish-field-label">Texte</span>
-                  <textarea
-                    value={textContent}
-                    onChange={(e) => setTextContent(e.target.value)}
-                    rows={6}
-                    placeholder="Écris ton poème ici…"
-                    className="publish-input publish-textarea"
-                    required
-                  />
-                </label>
-              )}
-
-              {mode === 'link' && (
-                <Field
-                  label="Lien externe"
-                  value={externalUrl}
-                  onChange={setExternalUrl}
-                  placeholder="https://youtube.com/… ou Spotify, SoundCloud"
-                  required
-                  type="url"
+            <div className="mt-6 flex flex-wrap gap-3">
+              {GATES[gate].actions.map((action, i) => (
+                <Link
+                  key={action.href}
+                  href={action.href}
+                  className={i === 0 ? 'home-btn-forest' : 'home-btn-forest pub-btn-soft'}
+                >
+                  {action.label}
+                </Link>
+              ))}
+            </div>
+          </section>
+        ) : published ? (
+          <section className="home-live bg-white p-6 md:p-10">
+            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--amani-forest)] text-white">
+              <Check size={22} aria-hidden />
+            </span>
+            <h2
+              ref={doneRef}
+              tabIndex={-1}
+              className="mt-5 break-words font-display text-[1.6rem] font-semibold leading-tight tracking-tight outline-none md:text-[2rem]"
+            >
+              « {published.title} » est {published.kind === 'event' ? 'annoncé' : 'en ligne'}
+            </h2>
+            <p className="mt-3 text-base text-[rgba(20,32,28,0.75)]">
+              {published.kind === 'event'
+                ? 'Toute la communauté le voit maintenant dans le calendrier.'
+                : 'Toute la communauté peut maintenant le découvrir sur l’accueil.'}
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link
+                href={published.kind === 'event' ? '/evenements' : '/#nouveautes'}
+                className="home-btn-forest"
+              >
+                {published.kind === 'event' ? 'Voir le calendrier' : "Voir sur l'accueil"}
+              </Link>
+              <button
+                type="button"
+                onClick={() => setPublished(null)}
+                className="home-btn-forest pub-btn-soft"
+              >
+                Publier autre chose
+              </button>
+            </div>
+          </section>
+        ) : (
+          <div className="pub-layout">
+            <form onSubmit={handleSubmit}>
+              <fieldset disabled={sending} className="pub-form">
+                <KindPicker
+                  value={kind}
+                  onChange={(next) => {
+                    setKind(next);
+                    setError('');
+                  }}
                 />
-              )}
 
-              {mode === 'live' && (
-                <section className="publish-live-fields">
-                  <p className="publish-label">Format du live</p>
-                  <div className="publish-types">
-                    <button
-                      type="button"
-                      onClick={() => setLiveKind('online_live')}
-                      className={`publish-type ${liveKind === 'online_live' ? 'is-active' : ''}`}
-                    >
-                      En ligne
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setLiveKind('in_person')}
-                      className={`publish-type ${liveKind === 'in_person' ? 'is-active' : ''}`}
-                    >
-                      En présentiel
-                    </button>
-                  </div>
-                  <Field
-                    label="Date et heure"
-                    type="datetime-local"
-                    value={startsAt}
-                    onChange={setStartsAt}
-                    required
-                  />
-                  {liveKind === 'online_live' ? (
-                    <Field
-                      label="Lien de diffusion"
-                      value={streamUrl}
-                      onChange={setStreamUrl}
-                      placeholder="https://…"
-                      type="url"
+                {isEvent ? (
+                  <>
+                    <Choice<EventItem['kind']>
+                      legend="Où se passe l'événement ?"
+                      name="eventKind"
+                      value={eventKind}
+                      onChange={setEventKind}
+                      options={[
+                        { key: 'online_live', label: 'En ligne' },
+                        { key: 'in_person', label: 'Sur place' },
+                      ]}
                     />
-                  ) : (
+                    {eventKind === 'online_live' ? (
+                      <Field
+                        label="Lien de diffusion"
+                        help="Le lien Zoom, YouTube ou Meet. Seuls les membres connectés pourront l'ouvrir."
+                        type="url"
+                        value={streamUrl}
+                        onChange={setStreamUrl}
+                        placeholder="https://"
+                        required
+                      />
+                    ) : (
+                      <Field
+                        label="Adresse du lieu"
+                        value={venueAddress}
+                        onChange={setVenueAddress}
+                        placeholder="Ex. Centre communautaire, Gombe"
+                        required
+                      />
+                    )}
                     <Field
-                      label="Adresse du lieu"
-                      value={venueAddress}
-                      onChange={setVenueAddress}
-                      placeholder="Ex. Centre communautaire, Gombe"
+                      label="Date et heure"
+                      type="datetime-local"
+                      value={startsAt}
+                      onChange={setStartsAt}
+                      min={minDate}
+                      required
                     />
-                  )}
-                </section>
-              )}
+                  </>
+                ) : (
+                  <>
+                    <Choice<Source>
+                      legend={kind === 'poem' ? 'Comment le partages-tu ?' : 'Où est ton enregistrement ?'}
+                      name="source"
+                      value={source}
+                      onChange={setSource}
+                      options={[
+                        {
+                          key: 'file',
+                          label: kind === 'poem' ? "J'écris le texte ici" : 'Sur mon appareil',
+                        },
+                        { key: 'link', label: 'Déjà en ligne' },
+                      ]}
+                    />
 
-              <section className="publish-meta">
+                    {source === 'link' ? (
+                      <Field
+                        label="Lien"
+                        help="YouTube, Spotify, SoundCloud, ou l'adresse directe d'un fichier audio."
+                        type="url"
+                        value={externalUrl}
+                        onChange={setExternalUrl}
+                        placeholder="https://"
+                        required
+                      />
+                    ) : kind === 'poem' ? (
+                      <label className="publish-field">
+                        <span className="publish-field-label">Ton poème</span>
+                        <textarea
+                          value={text}
+                          onChange={(e) => setText(e.target.value)}
+                          rows={9}
+                          maxLength={50000}
+                          className="publish-input publish-textarea font-display text-lg leading-relaxed"
+                          required
+                        />
+                      </label>
+                    ) : (
+                      <div>
+                        <label
+                          className={`pub-drop ${dragging ? 'is-over' : ''} ${file ? 'is-filled' : ''}`}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            setDragging(true);
+                          }}
+                          onDragLeave={() => setDragging(false)}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            setDragging(false);
+                            if (!sending) chooseFile(e.dataTransfer.files[0] ?? null);
+                          }}
+                        >
+                          <input
+                            type="file"
+                            accept="audio/*,video/mp4,video/webm,.mp3,.wav,.m4a,.ogg,.webm,.mp4"
+                            className="sr-only"
+                            aria-describedby="pub-file-help"
+                            onChange={(e) => {
+                              chooseFile(e.target.files?.[0] ?? null);
+                              e.target.value = ''; // permet de rechoisir le meme fichier
+                            }}
+                          />
+                          <span className="pub-drop-icon" aria-hidden>
+                            {file ? <Check size={20} /> : <Upload size={20} />}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block break-words font-semibold">
+                              {file ? file.name : 'Choisir un fichier audio ou vidéo'}
+                            </span>
+                            <span id="pub-file-help" className="mt-0.5 block text-sm text-[rgba(20,32,28,0.7)]">
+                              {file
+                                ? `${formatSize(file.size)}. Touche ici pour en changer.`
+                                : 'MP3, WAV, M4A, OGG, MP4 ou WEBM, 200 Mo maximum.'}
+                            </span>
+                          </span>
+                        </label>
+                        {fileError && (
+                          <p role="alert" className="mt-2 text-sm text-[#a32d2d]">
+                            {fileError}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+
                 <Field
                   label="Titre"
                   value={title}
                   onChange={setTitle}
-                  placeholder={
-                    mode === 'live' ? 'Ex. Soirée de prière chantée' : 'Ex. Prière du matin'
-                  }
+                  placeholder={TITLE_HINT[kind]}
+                  maxLength={255}
                   required
                 />
-                {mode !== 'live' && (
+
+                <div className={isEvent ? '' : 'grid gap-5 sm:grid-cols-2'}>
+                  {!isEvent && (
+                    <Field
+                      label="Style (facultatif)"
+                      value={style}
+                      onChange={setStyle}
+                      placeholder={kind === 'music' ? 'Ex. Gospel, rumba' : 'Ex. Engagé, spirituel'}
+                      maxLength={255}
+                    />
+                  )}
                   <Field
-                    label="Style"
-                    value={style}
-                    onChange={setStyle}
-                    placeholder="Ex. Chant spirituel, slam engagé…"
+                    label={isEvent ? 'Ville' : 'Ville (facultatif)'}
+                    value={city}
+                    onChange={setCity}
+                    placeholder="Ex. Kinshasa"
+                    maxLength={255}
+                    required={isEvent}
                   />
-                )}
-                <Field
-                  label="Ville"
-                  value={city}
-                  onChange={setCity}
-                  placeholder="Ex. Kinshasa"
-                  required={mode === 'live'}
-                />
-              </section>
+                </div>
 
-              <button type="submit" disabled={status === 'sending'} className="publish-submit">
-                {status === 'sending'
-                  ? 'Publication…'
-                  : mode === 'live'
-                    ? 'Annoncer le live'
-                    : 'Publier'}
-              </button>
-
-              {message && (
-                <p className={`publish-message ${status === 'error' ? 'is-error' : ''}`}>
-                  {message}
-                </p>
-              )}
+                <div>
+                  <button type="submit" className="home-btn-forest pub-submit">
+                    {sending
+                      ? progress !== null && progress < 100
+                        ? `Envoi du fichier, ${progress} %`
+                        : 'Publication…'
+                      : isEvent
+                        ? "Annoncer l'événement"
+                        : 'Publier'}
+                  </button>
+                  {progress !== null && (
+                    <>
+                      <div
+                        className="pub-progress"
+                        role="progressbar"
+                        aria-label="Envoi du fichier"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={progress}
+                      >
+                        <span style={{ width: `${progress}%` }} />
+                      </div>
+                      <p className="mt-2 text-sm text-[rgba(20,32,28,0.7)]">
+                        Garde cette page ouverte jusqu&apos;à la fin de l&apos;envoi.
+                      </p>
+                    </>
+                  )}
+                  {error && (
+                    <p role="alert" className="mt-4 text-[15px] text-[#a32d2d]">
+                      {error}
+                    </p>
+                  )}
+                </div>
+              </fieldset>
             </form>
-          )}
-        </div>
-      </main>
-    </PageShell>
+
+            <aside className="pub-preview" aria-label="Aperçu">
+              <h2 className="mb-4 text-[15px] font-medium text-[rgba(20,32,28,0.7)]">
+                {isEvent ? 'Dans le calendrier' : "Sur la page d'accueil"}
+              </h2>
+              <PublishPreview
+                kind={kind}
+                title={title}
+                style={style}
+                author={session?.fullName ?? ''}
+                text={source === 'file' ? text : ''}
+                date={date}
+                place={
+                  eventKind === 'in_person'
+                    ? [venueAddress.trim(), city.trim()].filter(Boolean).join(', ')
+                    : ''
+                }
+                onSite={eventKind === 'in_person'}
+              />
+            </aside>
+          </div>
+        )}
+      </div>
+    </main>
   );
 }
 
-function Gate({
-  title,
-  body,
-  actionHref,
-  actionLabel,
-  tone = 'default',
+function Choice<T extends string>({
+  legend,
+  name,
+  value,
+  onChange,
+  options,
 }: {
-  title: string;
-  body: string;
-  actionHref: string;
-  actionLabel: string;
-  tone?: 'default' | 'warn' | 'danger';
+  legend: ReactNode;
+  name: string;
+  value: T;
+  onChange: (value: T) => void;
+  options: { key: T; label: string }[];
 }) {
   return (
-    <div
-      className={`publish-fade publish-gate ${
-        tone === 'warn' ? 'is-warn' : tone === 'danger' ? 'is-danger' : ''
-      }`}
-    >
-      <p className="publish-gate-title">{title}</p>
-      <p className="publish-gate-body">{body}</p>
-      <Link href={actionHref} className="publish-gate-action">
-        {actionLabel}
-      </Link>
-    </div>
+    <fieldset>
+      <legend className="publish-field-label">{legend}</legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map((option) => (
+          <label key={option.key} className="pub-chip">
+            <input
+              type="radio"
+              name={name}
+              checked={value === option.key}
+              onChange={() => onChange(option.key)}
+              className="sr-only"
+            />
+            {option.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
 function Field({
   label,
+  help,
   value,
   onChange,
-  type = 'text',
-  placeholder,
-  required,
+  ...input
 }: {
   label: string;
+  help?: string;
   value: string;
-  onChange: (v: string) => void;
+  onChange: (value: string) => void;
   type?: string;
   placeholder?: string;
   required?: boolean;
+  min?: string;
+  maxLength?: number;
 }) {
   return (
     <label className="publish-field">
       <span className="publish-field-label">{label}</span>
       <input
-        type={type}
+        {...input}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        required={required}
         className="publish-input"
       />
+      {help && <span className="mt-1.5 block text-sm text-[rgba(20,32,28,0.7)]">{help}</span>}
     </label>
   );
 }

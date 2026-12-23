@@ -56,7 +56,7 @@ export default function HomePublications({ works }: { works: Work[] }) {
   return (
     <div>
       <div className="mb-4 flex items-center justify-between gap-3 md:mb-5">
-        <div className="-mx-1 flex min-w-0 flex-1 gap-2 overflow-x-auto px-1 pb-1 md:flex-wrap md:overflow-visible md:pb-0">
+        <div className="-mx-1 flex min-w-0 flex-1 gap-2 home-scroll overflow-x-auto px-1 pb-1 md:flex-wrap md:overflow-visible md:pb-0">
           {chips.map((chip) => {
             const active = filter === chip.key;
             return (
@@ -64,10 +64,11 @@ export default function HomePublications({ works }: { works: Work[] }) {
                 key={chip.key}
                 type="button"
                 onClick={() => setFilter(chip.key)}
-                className={`flex-shrink-0 rounded-full px-3.5 py-1.5 text-[12px] font-medium transition sm:px-4 sm:text-[13px] ${
+                aria-pressed={active}
+                className={`flex-shrink-0 rounded-full px-4 py-2 text-sm font-medium transition ${
                   active
-                    ? 'bg-[var(--amani-forest)] text-white shadow-[0_4px_12px_rgba(30,77,61,0.22)]'
-                    : 'border border-[#EAE8E2] bg-[#F3F5F4] text-[rgba(20,32,28,0.7)] hover:border-[rgba(30,77,61,0.25)] hover:bg-white'
+                    ? 'border border-[var(--amani-forest)] bg-[var(--amani-forest)] text-white'
+                    : 'border border-[rgba(30,77,61,0.14)] bg-white text-[rgba(20,32,28,0.75)] hover:border-[rgba(30,77,61,0.25)] hover:bg-white'
                 }`}
               >
                 {chip.label}
@@ -86,7 +87,7 @@ export default function HomePublications({ works }: { works: Work[] }) {
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-2xl border border-[#EAE8E2] bg-white px-5 py-8 text-sm text-[rgba(20,32,28,0.6)]">
+        <div className="home-live bg-white p-6 text-[15px] text-[rgba(20,32,28,0.7)]">
           Aucune publication dans cette catégorie.
         </div>
       ) : (
@@ -95,12 +96,12 @@ export default function HomePublications({ works }: { works: Work[] }) {
             <button
               type="button"
               onClick={() => void listenAll()}
-              className="text-[12px] font-medium text-[var(--amani-forest)]"
+              className="py-1 text-sm font-medium text-[var(--amani-forest)]"
             >
               Écouter tout
             </button>
           </div>
-          <div className="flex flex-col gap-3">
+          <div className="grid gap-3 lg:grid-cols-2 lg:gap-4">
             {filtered.map((w) => (
               <HomeWorkCard key={w.id} work={w} />
             ))}

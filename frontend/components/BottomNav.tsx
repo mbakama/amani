@@ -70,7 +70,7 @@ export default function BottomNav() {
     : links;
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--amani-forest)]/10 bg-[var(--amani-paper)]/95 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur md:hidden">
+    <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-[rgba(30,77,61,0.1)] bg-[rgba(242,244,241,0.96)] pb-[env(safe-area-inset-bottom,0px)] backdrop-blur md:hidden">
       <div className="mx-auto flex max-w-md justify-around py-2">
         {navLinks.map((link) => {
           const active = link.isActive(pathname);
@@ -83,7 +83,7 @@ export default function BottomNav() {
               className={`flex min-h-11 min-w-11 flex-col items-center justify-center gap-1 rounded-xl px-2 transition ${
                 active
                   ? 'text-[var(--amani-forest)]'
-                  : 'text-[rgba(20,32,28,0.38)]'
+                  : 'text-[rgba(20,32,28,0.6)]'
               }`}
             >
               <span

@@ -10,6 +10,8 @@ import { UsersModule } from '../users/users.module';
 import { getJwtSecret } from '../config/security';
 import { PasswordResetMailService } from './password-reset-mail.service';
 import { AuthRateLimitGuard } from './auth-rate-limit.guard';
+import { Infobip2faService } from './infobip-2fa.service';
+import { PasswordResetSmsService } from './password-reset-sms.service';
 
 @Module({
   imports: [
@@ -28,6 +30,13 @@ import { AuthRateLimitGuard } from './auth-rate-limit.guard';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, PasswordResetMailService, AuthRateLimitGuard],
+  providers: [
+    AuthService,
+    JwtStrategy,
+    PasswordResetMailService,
+    AuthRateLimitGuard,
+    Infobip2faService,
+    PasswordResetSmsService,
+  ],
 })
 export class AuthModule {}

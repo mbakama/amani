@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "infobip-2fa": {
+      "type": "http",
+      "url": "https://mcp.infobip.com/2fa"
+    }
+  }
+}

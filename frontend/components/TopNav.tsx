@@ -34,6 +34,16 @@ export default function TopNav() {
   const profileHref = loggedIn ? '/profil/moi' : '/connexion';
   const profileLabel = loggedIn ? 'Profil' : 'Connexion';
   const ghost = isHome && !scrolled;
+  const isActive = (href: string) => (href === '/' ? isHome : Boolean(pathname?.startsWith(href)));
+  const linkProps = (href: string) => ({
+    href,
+    'aria-current': isActive(href) ? ('page' as const) : undefined,
+    className: isActive(href)
+      ? `font-medium ${ghost ? 'text-white' : 'text-ink'}`
+      : ghost
+        ? 'hover:text-white'
+        : 'hover:text-ink',
+  });
 
   return (
     <header
@@ -54,17 +64,17 @@ export default function TopNav() {
             }`}
           />
         </Link>
-        <nav className={`flex items-center gap-8 text-sm ${ghost ? 'text-white/70' : 'text-muted'}`}>
-          <Link href="/" className={ghost ? 'text-white' : 'text-ink'}>
+        <nav className={`flex items-center gap-8 text-sm ${ghost ? 'text-white/90' : 'text-[rgba(20,32,28,0.65)]'}`}>
+          <Link {...linkProps('/')}>
             Accueil
           </Link>
-          <Link href="/evenements" className={ghost ? 'hover:text-white' : 'hover:text-ink'}>
+          <Link {...linkProps('/evenements')}>
             Événements
           </Link>
-          <Link href="/publier" className={ghost ? 'hover:text-white' : 'hover:text-ink'}>
+          <Link {...linkProps('/publier')}>
             Publier
           </Link>
-          <Link href={profileHref} className={ghost ? 'hover:text-white' : 'hover:text-ink'}>
+          <Link {...linkProps(profileHref)}>
             {profileLabel}
           </Link>
           {!loggedIn && (

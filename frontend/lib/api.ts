@@ -152,24 +152,31 @@ export async function apiPost<T>(path: string, body: unknown, token?: string): P
   return res.json();
 }
 
-/** Upload multipart (fichier audio/video) — ne pas fixer Content-Type. */
-export async function apiUpload<T>(
+/** Upload multipart (fichier audio/video), avec progression de 0 a 100. */
+export function apiUpload<T>(
   path: string,
   file: File,
   token: string,
-  fieldName = 'file',
+  onProgress?: (percent: number) => void,
 ): Promise<T> {
-  const form = new FormData();
-  form.append(fieldName, file);
-  const res = await fetch(`${API_URL}${path}`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-    body: form,
+  // fetch ne donne pas la progression d'un envoi : XMLHttpRequest, oui.
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    form.append('file', file);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_URL}${path}`);
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      const res = new Response(xhr.responseText, { status: xhr.status });
+      if (res.ok) res.json().then(resolve, reject);
+      else parseError(res, path).catch(reject);
+    };
+    xhr.onerror = () => reject(new Error("L'envoi a été coupé. Vérifie ta connexion et réessaie."));
+    xhr.send(form);
   });
-  if (!res.ok) await parseError(res, path);
-  return res.json();
 }
 
 export async function apiPatch<T>(path: string, body: unknown, token?: string): Promise<T> {

@@ -66,9 +66,11 @@ Connecte-toi ensuite sur `/profil/moi`, puis ouvre `/admin`.
 
 ### Mot de passe oublie
 
-Aucun SMS ni email n'est envoye pour le moment. Une demande faite sur `/mot-de-passe-oublie`
+Si Infobip est configure (voir `backend/README.md`), un code arrive par SMS. Sinon, ou si le SMS
+n'arrive pas, une demande faite sur `/mot-de-passe-oublie`
 arrive dans `/admin/mots-de-passe`, ou l'admin cree un lien (valable 1 h) et l'envoie par WhatsApp
-au numero du compte. Le mot de passe admin se change avec `ADMIN_PASSWORD`.
+au numero du compte. Le mot de passe admin se change dans le profil ou par SMS ; en secours, avec
+`ADMIN_PASSWORD` et `ADMIN_PASSWORD_FORCE=true`.
 
 ## Prochaines etapes suggerees
 

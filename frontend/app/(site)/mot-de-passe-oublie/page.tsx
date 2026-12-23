@@ -16,6 +16,10 @@ export default function ForgotPasswordPage() {
   const [identifier, setIdentifier] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
   const [message, setMessage] = useState('');
+  // Present si le serveur a pu proposer un code par SMS.
+  const [requestId, setRequestId] = useState('');
+  const [code, setCode] = useState('');
+  const [resendIn, setResendIn] = useState(0);
 
   useEffect(() => {
     if (getToken()) {
@@ -25,19 +29,50 @@ export default function ForgotPasswordPage() {
     setReady(true);
   }, [router]);
 
-  async function handleSubmit(e: React.FormEvent) {
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = setTimeout(() => setResendIn(resendIn - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
+
+  function fail(err: unknown) {
+    setStatus('error');
+    setMessage(err instanceof Error ? err.message : 'Une erreur est survenue');
+  }
+
+  /** Sans channel, la demande part chez l'administrateur. */
+  async function requestReset(channel?: 'sms') {
+    setStatus('loading');
+    setMessage('');
+    try {
+      const res = await apiPost<{ message: string; requestId?: string }>('/auth/forgot-password', {
+        identifier: identifier.trim(),
+        channel,
+      });
+      setRequestId(res.requestId ?? '');
+      setCode('');
+      if (res.requestId) setResendIn(60);
+      setStatus('done');
+      setMessage(res.message);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    void requestReset('sms');
+  }
+
+  async function handleCode(e: React.FormEvent) {
     e.preventDefault();
     setStatus('loading');
     setMessage('');
     try {
-      const res = await apiPost<{ message: string }>('/auth/forgot-password', {
-        identifier: identifier.trim(),
-      });
-      setStatus('done');
-      setMessage(res.message);
+      const res = await apiPost<{ token: string }>('/auth/verify-reset-code', { requestId, code });
+      router.replace(`/reinitialiser-mot-de-passe?token=${encodeURIComponent(res.token)}`);
     } catch (err) {
-      setStatus('error');
-      setMessage(err instanceof Error ? err.message : 'Une erreur est survenue');
+      fail(err);
     }
   }
 
@@ -76,26 +111,53 @@ export default function ForgotPasswordPage() {
 
           <div className="profile-fade profile-auth-panel mx-auto w-full max-w-md px-5 pb-8 pt-5 md:max-w-lg md:pt-7">
             <h1 className="font-display text-2xl font-semibold text-[var(--amani-ink)]">
-              Réinitialiser
+              {requestId ? 'Entre ton code' : 'Réinitialiser'}
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-[var(--amani-forest)]/80">
-              Indique le numéro de ton compte. L&apos;administrateur Amani t&apos;enverra un lien valable
-              1 h pour choisir un nouveau mot de passe.
+              {requestId
+                ? 'Tape le code à 6 chiffres reçu par SMS. Ne le donne à personne, même à Amani.'
+                : 'Indique le numéro de ton compte pour choisir un nouveau mot de passe.'}
             </p>
 
-            <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3">
-              <IdentifierField value={identifier} onChange={setIdentifier} />
+            <form
+              onSubmit={requestId ? handleCode : handleSubmit}
+              className="mt-5 flex flex-col gap-3"
+            >
+              {requestId ? (
+                <label className="block">
+                  <span className="mb-1.5 block text-[11px] tracking-wide text-[var(--amani-forest)]">
+                    Code reçu par SMS
+                  </span>
+                  <input
+                    key="code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="123456"
+                    required
+                    pattern="[0-9]{6}"
+                    title="6 chiffres"
+                    className="profile-input"
+                  />
+                </label>
+              ) : (
+                <IdentifierField value={identifier} onChange={setIdentifier} />
+              )}
 
               <button
                 type="submit"
                 disabled={status === 'loading'}
                 className="profile-btn-primary mt-1"
               >
-                {status === 'loading' ? 'Patientez…' : 'Demander un lien'}
+                {status === 'loading' ? 'Patientez…' : requestId ? 'Valider' : 'Continuer'}
               </button>
 
               {message && (
                 <p
+                  role="status"
                   className={`text-center text-xs ${
                     status === 'error' ? 'text-[#a32d2d]' : 'text-[var(--amani-forest)]'
                   }`}
@@ -104,6 +166,27 @@ export default function ForgotPasswordPage() {
                 </p>
               )}
             </form>
+
+            {requestId && (
+              <div className="mt-5 flex flex-col items-center gap-3 text-xs font-medium text-[var(--amani-bronze)]">
+                <button
+                  type="button"
+                  disabled={status === 'loading' || resendIn > 0}
+                  onClick={() => void requestReset('sms')}
+                  className="hover:underline disabled:opacity-60 disabled:hover:no-underline"
+                >
+                  {resendIn > 0 ? `Renvoyer le code dans ${resendIn} s` : 'Renvoyer le code'}
+                </button>
+                <button
+                  type="button"
+                  disabled={status === 'loading'}
+                  onClick={() => void requestReset()}
+                  className="hover:underline disabled:opacity-60"
+                >
+                  Pas de SMS ? Demander un lien à l&apos;administrateur
+                </button>
+              </div>
+            )}
 
             <p className="mt-5 text-center text-xs text-[var(--amani-forest)]/75">
               <Link

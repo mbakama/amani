@@ -9,6 +9,7 @@
     "start:dev": "nest start --watch",
     "start:prod": "node scripts/start-production.cjs",
     "test": "node --test test/*.test.cjs",
+    "infobip:setup": "node scripts/infobip-setup.cjs",
     "migration:show": "typeorm migration:show -d dist/data-source.js",
     "migration:run": "typeorm migration:run -d dist/data-source.js",
     "migration:revert": "typeorm migration:revert -d dist/data-source.js"

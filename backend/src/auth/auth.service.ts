@@ -13,8 +13,10 @@ import { UsersService } from '../users/users.service';
 import { User, UserRole } from '../users/entities/user.entity';
 import { ActivityService } from '../activity/activity.service';
 import { ActivityType } from '../activity/entities/activity-log.entity';
+import { PasswordResetSmsService } from './password-reset-sms.service';
 
 const RESET_TTL_MS = 60 * 60 * 1000; // 1 h
+const SMS_RESET_TTL_MS = 15 * 60 * 1000; // apres un code SMS valide
 
 @Injectable()
 export class AuthService {
@@ -25,6 +27,7 @@ export class AuthService {
     private jwtService: JwtService,
     private config: ConfigService,
     private activityService: ActivityService,
+    private resetSms: PasswordResetSmsService,
   ) {
     this.googleClient = new OAuth2Client(this.config.get<string>('GOOGLE_CLIENT_ID'));
   }
@@ -75,28 +78,32 @@ export class AuthService {
   }
 
   /**
-   * Demande de reset : signalee a l'admin, qui cree et transmet le lien.
+   * Demande de reset : code par SMS si le client le demande et qu'Infobip est configure,
+   * sinon signalee a l'admin, qui cree et transmet le lien.
    * Reponse toujours identique (anti-enumeration) et aucun jeton cree ici :
    * une demande anonyme ne doit pas annuler un lien deja transmis.
    */
-  async forgotPassword(identifier: string) {
+  async forgotPassword(identifier: string, channel?: 'sms') {
     const user = await this.usersService.findByIdentifier(identifier);
-    if (user && user.role !== UserRole.ADMIN) {
-      const type = ActivityType.PASSWORD_RESET_REQUESTED;
-      const since = new Date(Date.now() - RESET_TTL_MS);
-      if (!(await this.activityService.hasSince(type, user.id, since))) {
-        await this.activityService.log({
-          type,
-          message: `${user.fullName} a oublie son mot de passe.`,
-          subjectUserId: user.id,
-          subjectLabel: user.fullName,
-        });
-      }
+    if (channel === 'sms' && this.resetSms.isConfigured()) {
+      const requestId = this.resetSms.start(user, () => this.notifyAdminOfReset(user));
+      return {
+        message: 'Si ce compte existe, un code a 6 chiffres arrive par SMS (valable 10 min).',
+        requestId,
+      };
     }
+
+    if (user) await this.notifyAdminOfReset(user);
     return {
       message:
         "Demande enregistree. Si ce compte existe, l'administrateur Amani t'enverra un lien (valide 1 h).",
     };
+  }
+
+  /** Code SMS valide : donne un jeton court pour l'ecran de nouveau mot de passe. */
+  async verifyResetCode(requestId: string, code: string) {
+    const userId = await this.resetSms.verify(requestId, code);
+    return { token: await this.issueResetToken(userId, SMS_RESET_TTL_MS) };
   }
 
   /** Reserve a l'admin : le jeton en clair n'existe que dans cette reponse. */
@@ -107,13 +114,11 @@ export class AuthService {
     if (!user) throw new NotFoundException('Aucun compte avec ce numero ou cet email.');
     if (user.role === UserRole.ADMIN) {
       throw new BadRequestException(
-        'Le mot de passe admin se change dans ton profil ou avec ADMIN_PASSWORD.',
+        'Le mot de passe admin se change dans ton profil ou par SMS (mot de passe oublie).',
       );
     }
 
-    const rawToken = crypto.randomBytes(32).toString('hex');
-    const expires = new Date(Date.now() + RESET_TTL_MS);
-    await this.usersService.setPasswordResetToken(user.id, this.hashResetToken(rawToken), expires);
+    const rawToken = await this.issueResetToken(user.id, RESET_TTL_MS);
     await this.activityService.log({
       type: ActivityType.PASSWORD_RESET_LINK,
       message: `Lien de mot de passe cree pour ${user.fullName}.`,
@@ -159,6 +164,30 @@ export class AuthService {
       account: this.maskAccount(user),
       expiresAt: user.passwordResetExpires?.toISOString() ?? null,
     };
+  }
+
+  private async issueResetToken(userId: string, ttlMs: number) {
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    await this.usersService.setPasswordResetToken(
+      userId,
+      this.hashResetToken(rawToken),
+      new Date(Date.now() + ttlMs),
+    );
+    return rawToken;
+  }
+
+  private async notifyAdminOfReset(user: User) {
+    // Un admin sans SMS passe par ADMIN_PASSWORD_FORCE : le lien admin ne le concerne pas.
+    if (user.role === UserRole.ADMIN) return;
+    const type = ActivityType.PASSWORD_RESET_REQUESTED;
+    const since = new Date(Date.now() - RESET_TTL_MS);
+    if (await this.activityService.hasSince(type, user.id, since)) return;
+    await this.activityService.log({
+      type,
+      message: `${user.fullName} a oublie son mot de passe.`,
+      subjectUserId: user.id,
+      subjectLabel: user.fullName,
+    });
   }
 
   private async requireValidResetToken(token: string) {

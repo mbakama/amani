@@ -11,7 +11,7 @@
 
 - Node.js 20 ou plus recent est requis (verification effectuee avec Node 24).
 - `synchronize` est desactive par defaut et toujours desactive en production. Pour une base jetable de developpement seulement, `DATABASE_SYNCHRONIZE=true` permet une synchronisation explicite.
-- Compte admin : renseigner `ADMIN_PHONE` (et/ou `ADMIN_EMAIL`), `ADMIN_PASSWORD` et `ADMIN_NAME` dans `.env`. Cree ou mis a jour au demarrage si les variables sont presentes.
+- Compte admin : renseigner `ADMIN_PHONE` (et/ou `ADMIN_EMAIL`), `ADMIN_PASSWORD` et `ADMIN_NAME` dans `.env`. Cree au demarrage s'il n'existe pas. Un admin existant garde son mot de passe, sauf avec `ADMIN_PASSWORD_FORCE=true` : `ADMIN_PASSWORD` est alors reapplique a chaque demarrage (secours ; a retirer ensuite).
 
 ## Configuration de production
 
@@ -30,6 +30,14 @@ Ne pas exposer les anciennes valeurs de secret, les fichiers `.env` ou les ident
 L'artiste demande un reset via `POST /auth/forgot-password` (numero ou email). La demande est journalisee ; l'administrateur genere le lien via `POST /auth/admin/reset-link` et le transmet hors bande. Le jeton expire en une heure, est hashé cote serveur et n'apparait jamais dans les logs. La reponse publique reste identique que le compte existe ou non (anti-enumeration).
 
 La limitation auth est locale au processus : 20 requetes par IP sur 15 minutes. Une deployment multi-instance doit ajouter une limite partagee au reverse proxy. Les JWT existants ne sont pas revoques par un changement de mot de passe : si l'ancienne API a ete exposee, renouveler le secret JWT pour invalider les anciennes sessions.
+
+### Code par SMS (Infobip)
+
+Remplir `INFOBIP_BASE_URL` et `INFOBIP_API_KEY` dans `.env`, puis lancer `npm run infobip:setup` : le script cree l'application 2FA et le modele de SMS, et ecrit leurs ID dans `.env`. Redemarrer ensuite l'API.
+
+`POST /auth/forgot-password` avec `channel: "sms"` envoie un code a 6 chiffres et renvoie un `requestId`. `POST /auth/verify-reset-code` (`requestId`, `code`) renvoie un jeton de 15 minutes pour `POST /auth/reset-password`. Limites : 5 essais par code, un envoi par minute et 3 par jour et par compte. Sans `channel`, sans configuration, sans numero ou si l'envoi echoue, la demande arrive chez l'administrateur comme avant. Le compte admin peut aussi recevoir un code ; sans SMS, il utilise `ADMIN_PASSWORD_FORCE`.
+
+Les demandes en cours sont gardees en memoire : un redemarrage oblige a redemander un code, et une deployment multi-instance demanderait un stockage partage.
 
 ## Medias et moderation
 

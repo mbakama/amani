@@ -3,36 +3,41 @@ import type { ReactNode } from 'react';
 
 export default function HomeSection({
   title,
-  eyebrow,
   subtitle,
   action,
   id,
+  tone = 'light',
   children,
 }: {
   title: string;
-  eyebrow?: string;
   subtitle?: string;
   action?: { href: string; label: string };
   id?: string;
+  /** `dark` : section posee sur une bande verte. */
+  tone?: 'light' | 'dark';
   children: ReactNode;
 }) {
+  const dark = tone === 'dark';
   return (
     <section
       id={id}
-      className="home-reveal mx-auto w-full max-w-[1100px] px-4 py-8 sm:px-5 sm:py-10 md:px-8 md:py-12"
+      className="mx-auto w-full max-w-[1100px] scroll-mt-20 px-4 py-9 sm:px-5 md:px-8 md:py-12"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 pr-2">
-          {eyebrow && (
-            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--amani-forest)] sm:text-[11px]">
-              {eyebrow}
-            </p>
-          )}
-          <h2 className="font-display text-[1.2rem] font-semibold leading-tight tracking-tight text-[var(--amani-ink)] sm:text-2xl md:text-[1.75rem]">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0">
+          <h2
+            className={`font-display text-[1.6rem] font-semibold leading-tight tracking-tight md:text-[2.25rem] ${
+              dark ? 'text-white' : 'text-[var(--amani-ink)]'
+            }`}
+          >
             {title}
           </h2>
           {subtitle && (
-            <p className="mt-1 text-[12px] leading-snug text-[rgba(20,32,28,0.55)] sm:text-sm">
+            <p
+              className={`mt-1.5 text-[15px] leading-snug ${
+                dark ? 'text-white/80' : 'text-[rgba(20,32,28,0.65)]'
+              }`}
+            >
               {subtitle}
             </p>
           )}
@@ -40,13 +45,15 @@ export default function HomeSection({
         {action && (
           <Link
             href={action.href}
-            className="mt-0.5 flex-shrink-0 whitespace-nowrap text-[12px] font-medium text-[var(--amani-forest)] transition hover:text-[#163d30] sm:mt-1 sm:text-sm"
+            className={`text-sm font-medium underline decoration-[var(--amani-bronze)] decoration-2 underline-offset-[6px] ${
+              dark ? 'text-white' : 'text-[var(--amani-forest)]'
+            }`}
           >
             {action.label}
           </Link>
         )}
       </div>
-      <div className="mt-5 md:mt-7">{children}</div>
+      <div className="mt-6 md:mt-8">{children}</div>
     </section>
   );
 }

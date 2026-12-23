@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import ArtistAvatar from '@/components/ArtistAvatar';
+import Curve from '@/components/home/Curve';
+import HomeArtists, { type ArtistCard } from '@/components/home/HomeArtists';
 import HomeHero from '@/components/home/HomeHero';
 import HomeSection from '@/components/home/HomeSection';
 import HomeWorkCard from '@/components/home/HomeWorkCard';
@@ -25,13 +26,6 @@ export default async function HomePage() {
 
   const liveNow = events.find((e) => e.isLiveNow);
 
-  type ArtistCard = {
-    id: string;
-    fullName: string;
-    city?: string;
-    hint: string;
-  };
-
   const artists = Array.from(
     new Map(
       recent.map((w) => {
@@ -41,7 +35,6 @@ export default async function HomePage() {
           {
             id: w.artist.id,
             fullName: w.artist.fullName,
-            city: w.artist.city,
             hint,
           } satisfies ArtistCard,
         ] as const;
@@ -65,103 +58,86 @@ export default async function HomePage() {
       )}
 
       {liveNow && (
-        <HomeSection title="En direct" eyebrow="Live">
-          <div className="flex flex-col gap-4 rounded-2xl border border-[var(--amani-forest)]/12 bg-white px-5 py-5 md:flex-row md:items-end md:justify-between md:px-6 md:py-6">
-            <div>
-              <div className="mb-2 flex items-center gap-2">
+        <section
+          aria-label="En direct"
+          className="mx-auto w-full max-w-[1100px] px-4 pt-8 sm:px-5 md:px-8 md:pt-6"
+        >
+          <div className="home-live flex flex-col gap-5 bg-white p-6 md:flex-row md:items-center md:justify-between md:px-10 md:py-7">
+            <div className="min-w-0">
+              <p className="flex items-center gap-2.5 text-sm font-medium text-[#b03f2f]">
                 <span className="home-live-dot" aria-hidden />
-                <span className="text-xs uppercase tracking-wider text-[#c44b3a]">Live</span>
-              </div>
-              <p className="font-display text-xl font-medium text-[var(--amani-ink)] md:text-2xl">
+                En direct de {liveNow.city}
+              </p>
+              <p className="mt-1.5 font-display text-2xl font-semibold leading-tight text-[var(--amani-ink)] md:text-[1.75rem]">
                 {liveNow.title}
               </p>
-              <p className="mt-1 text-sm text-[var(--amani-forest)]">{liveNow.city}</p>
             </div>
-            <Link
-              href="/evenements"
-              className="inline-flex w-fit rounded-full bg-[var(--amani-forest)] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#163d30]"
-            >
+            <Link href="/evenements" className="home-btn-forest w-fit flex-shrink-0">
               Rejoindre
             </Link>
           </div>
-        </HomeSection>
+        </section>
       )}
 
       {artists.length > 0 && (
-        <HomeSection
-          eyebrow="Inspiration"
-          title="Artistes à découvrir"
-          subtitle="Talents émergents de la scène locale"
-          action={{ href: '/#nouveautes', label: 'Tout voir' }}
-        >
-          <div className="-mx-1 flex gap-4 overflow-x-auto px-1 pb-1 md:gap-8 md:overflow-visible md:pb-0">
-            {artists.map((a, index) => (
-              <Link
-                key={a.id}
-                href={`/profil/${a.id}`}
-                className="group flex w-[4.25rem] flex-shrink-0 flex-col items-center gap-1.5 md:w-[6.5rem] md:gap-2"
-              >
-                <span
-                  className={`rounded-full p-[2px] transition md:p-[3px] ${
-                    index === 0
-                      ? 'bg-[var(--amani-forest)]'
-                      : 'bg-transparent group-hover:bg-[rgba(30,77,61,0.2)]'
-                  }`}
-                >
-                  <span className="block rounded-full bg-white p-[2px]">
-                    <span className="md:hidden">
-                      <ArtistAvatar name={a.fullName} size={56} />
-                    </span>
-                    <span className="hidden md:block">
-                      <ArtistAvatar name={a.fullName} size={88} />
-                    </span>
-                  </span>
-                </span>
-                <span className="w-full truncate text-center text-[11px] font-semibold leading-tight text-[var(--amani-ink)] md:text-sm">
-                  <span className="md:hidden">{a.fullName.split(' ')[0]}</span>
-                  <span className="hidden md:inline">{a.fullName}</span>
-                </span>
-                <span className="hidden w-full truncate text-center text-[11px] text-[rgba(20,32,28,0.5)] md:block">
-                  {a.hint}
-                </span>
-              </Link>
-            ))}
-          </div>
+        <HomeSection title="Artistes à découvrir" subtitle="Les voix qui viennent de publier">
+          <HomeArtists artists={artists} />
         </HomeSection>
       )}
 
       {featured.length > 0 && (
-        <HomeSection
-          eyebrow="Sélection"
-          title="Sélection de la semaine"
-          subtitle="Mises en avant par l'équipe Amani"
-          action={{ href: '/#nouveautes', label: 'Tout voir' }}
-        >
-          <div className="flex flex-col gap-3">
-            {featured.map((w) => (
-              <HomeWorkCard key={w.id} work={w} />
-            ))}
+        <div className="text-[var(--amani-forest)]">
+          <Curve shape="fall" />
+          <div className="bg-[var(--amani-forest)]">
+            <HomeSection
+              tone="dark"
+              title="Sélection de la semaine"
+              subtitle="Choisie par l'équipe Amani"
+            >
+              <div className="grid gap-3 lg:grid-cols-2 lg:gap-4">
+                {featured.map((w) => (
+                  <HomeWorkCard key={w.id} work={w} />
+                ))}
+              </div>
+            </HomeSection>
           </div>
-        </HomeSection>
+          <Curve shape="fall" className="-mt-px rotate-180" />
+        </div>
       )}
 
-      <HomeSection
-        id="nouveautes"
-        eyebrow="Nouveautés"
-        title="Dernières publications"
-        subtitle="Les dernières sorties de la semaine"
-      >
+      <HomeSection id="nouveautes" title="Dernières publications">
         {results[1].status === 'rejected' ? (
           <p role="status" className="text-sm text-[var(--amani-forest)]">Les publications n&apos;ont pas pu être chargées.</p>
         ) : nouveautes.length === 0 ? (
-          <div className="rounded-2xl border border-[#EAE8E2] bg-white px-5 py-8 text-sm text-[rgba(20,32,28,0.6)]">
-            Aucune œuvre publiée pour le moment. Les artistes validés peuvent publier depuis
-            l&apos;onglet Publier.
-          </div>
+          <p className="home-live bg-white p-6 text-[15px] text-[rgba(20,32,28,0.7)] md:px-10">
+            {recent.length > 0
+              ? 'Toutes les œuvres récentes sont dans la sélection de la semaine.'
+              : 'Aucune œuvre publiée pour le moment. La première pourrait être la tienne.'}
+          </p>
         ) : (
           <HomePublications works={nouveautes} />
         )}
       </HomeSection>
+
+      <div className="home-closing text-[var(--amani-mist)]">
+        <Curve />
+        <div className="bg-[var(--amani-mist)] text-[var(--amani-ink)]">
+          <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6 px-4 pb-14 pt-8 sm:px-5 md:flex-row md:items-end md:justify-between md:px-8 md:pb-20">
+            <div>
+              <h2 className="font-display text-[1.75rem] font-semibold leading-tight tracking-tight md:text-[2.5rem]">
+                Tu chantes, tu slames, tu écris ?
+              </h2>
+              <p className="mt-3 max-w-[52ch] text-[15px] leading-relaxed text-[rgba(20,32,28,0.75)] md:text-base">
+                Partage ta musique, ton slam ou ton poème avec toute la communauté. Un administrateur
+                valide ton compte artiste avant ta première publication.
+              </p>
+            </div>
+            <Link href="/publier" className="home-btn-forest w-fit flex-shrink-0">
+              Publier une œuvre
+            </Link>
+          </div>
+        </div>
+      </div>
     </main>
   );
 }

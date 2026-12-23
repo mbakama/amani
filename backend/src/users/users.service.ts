@@ -92,7 +92,10 @@ export class UsersService {
   }
 
   findByPhone(phone: string) {
-    return this.usersRepo.findOne({ where: { phone } });
+    // passwordHash est en select:false : sans addSelect, la connexion par numero echoue.
+    return this.usersRepo.createQueryBuilder('user')
+      .addSelect('user.passwordHash')
+      .where('user.phone = :phone', { phone }).getOne();
   }
 
   findByEmail(email: string) {
@@ -266,6 +269,7 @@ export class UsersService {
     ids: { phone?: string; email?: string },
     password: string,
     fullName = 'Administrateur Amani',
+    forcePassword = false,
   ) {
     const phone = ids.phone ? requirePhone(ids.phone) : null;
     const email = ids.email || null;
@@ -275,14 +279,16 @@ export class UsersService {
       throw new Error('ADMIN_PHONE et ADMIN_EMAIL appartiennent a deux comptes differents.');
     }
     const existing = byEmail ?? byPhone;
-    const passwordHash = await bcrypt.hash(password, 10);
 
     if (existing) {
       existing.phone = phone ?? existing.phone;
       existing.email = email ?? existing.email;
+      // Un admin garde le mot de passe qu'il a choisi (profil ou SMS), sauf demande explicite.
+      if (forcePassword || existing.role !== UserRole.ADMIN || !existing.passwordHash) {
+        existing.passwordHash = await bcrypt.hash(password, 10);
+      }
       existing.role = UserRole.ADMIN;
       existing.verificationStatus = VerificationStatus.VERIFIED;
-      existing.passwordHash = passwordHash;
       existing.fullName = existing.fullName || fullName;
       return this.toPublic(await this.usersRepo.save(existing));
     }
@@ -291,7 +297,7 @@ export class UsersService {
       phone,
       email,
       fullName,
-      passwordHash,
+      passwordHash: await bcrypt.hash(password, 10),
       role: UserRole.ADMIN,
       verificationStatus: VerificationStatus.VERIFIED,
       googleId: null,
