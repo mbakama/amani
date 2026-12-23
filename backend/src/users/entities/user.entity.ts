@@ -19,8 +19,13 @@ export class User {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ unique: true })
-  email: string;
+  // Identifiant principal, au format international (+243…).
+  // Nullable : comptes Google et comptes crees avant l'arrivee du telephone.
+  @Column({ type: 'varchar', length: 20, unique: true, nullable: true })
+  phone: string | null;
+
+  @Column({ type: 'varchar', unique: true, nullable: true })
+  email: string | null;
 
   // Nullable : comptes crees via Google n'ont pas de mot de passe local
   @Column({ nullable: true, select: false })

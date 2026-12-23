@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import Link from 'next/link';
 import { apiPost, type AuthResponse } from '../../lib/api';
 import { setSession } from '../../lib/auth';
+import IdentifierField from './IdentifierField';
 import GoogleSignInButton, { isGoogleConfigured } from './GoogleSignInButton';
 
 export type AuthMode = 'login' | 'register';
@@ -21,6 +22,8 @@ export default function AuthPanel({
 }) {
   const [accountType, setAccountType] = useState<AccountType>('visitor');
   const [fullName, setFullName] = useState('');
+  const [identifier, setIdentifier] = useState('');
+  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [city, setCity] = useState('');
@@ -42,7 +45,8 @@ export default function AuthPanel({
     try {
       if (mode === 'register') {
         await apiPost('/users/register', {
-          email,
+          phone,
+          ...(email.trim() ? { email: email.trim() } : {}),
           password,
           fullName,
           role: accountType,
@@ -52,7 +56,10 @@ export default function AuthPanel({
         });
       }
 
-      const auth = await apiPost<AuthResponse>('/auth/login', { email, password });
+      const auth = await apiPost<AuthResponse>('/auth/login', {
+        identifier: mode === 'register' ? phone : identifier,
+        password,
+      });
       setSession(auth);
       setStatus('idle');
       onSuccess();
@@ -107,7 +114,7 @@ export default function AuthPanel({
             <div className="my-5 flex items-center gap-3">
               <div className="h-px flex-1 bg-[var(--amani-forest)]/15" />
               <span className="text-[10px] uppercase tracking-[0.14em] text-[var(--amani-forest)]">
-                ou par email
+                ou par téléphone
               </span>
               <div className="h-px flex-1 bg-[var(--amani-forest)]/15" />
             </div>
@@ -143,14 +150,27 @@ export default function AuthPanel({
             </>
           )}
 
-          <Field
-            label="Email"
-            type="email"
-            value={email}
-            onChange={setEmail}
-            required
-            placeholder="toi@email.com"
-          />
+          {mode === 'login' ? (
+            <IdentifierField value={identifier} onChange={setIdentifier} />
+          ) : (
+            <>
+              <Field
+                label="Numéro de téléphone"
+                type="tel"
+                value={phone}
+                onChange={setPhone}
+                required
+                placeholder="Ex. 0812 345 678"
+              />
+              <Field
+                label="Email (facultatif)"
+                type="email"
+                value={email}
+                onChange={setEmail}
+                placeholder="toi@email.com"
+              />
+            </>
+          )}
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-3">
               <span className="text-[11px] tracking-wide text-[var(--amani-forest)]">

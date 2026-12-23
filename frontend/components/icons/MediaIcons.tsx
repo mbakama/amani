@@ -1,5 +1,4 @@
-import type { FC } from 'react';
-import type { IconProps } from '@primeicons/react/core';
+import type { ComponentProps, FC } from 'react';
 import {
   AngleLeft,
   AngleRight,
@@ -42,6 +41,8 @@ import {
   WavePulse,
   Wifi,
 } from '@primeicons/react';
+
+type IconProps = ComponentProps<typeof Play>;
 
 function withSize(Icon: FC<IconProps>, defaultSize = 18): FC<IconProps> {
   return function SizedIcon({ size = defaultSize, ...rest }) {

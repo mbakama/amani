@@ -8,16 +8,32 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { MoreThan, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { User, UserRole, VerificationStatus } from './entities/user.entity';
+import { ModerationStatus } from '../works/entities/work.entity';
 import { CreateUserDto } from './dto/create-user.dto';
+import { normalizePhone, requirePhone } from './phone';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ActivityService } from '../activity/activity.service';
 import { ActivityType } from '../activity/entities/activity-log.entity';
-import { publicArtist, publicWork } from '../common/public-dto';
-import { ModerationStatus } from '../works/entities/work.entity';
 
-// Donnees privees du titulaire ou des vues admin authentifiees.
-export type PublicUser = ReturnType<typeof publicArtist> &
-  Pick<User, 'email' | 'verificationReference'> & { works?: ReturnType<typeof publicWork>[] };
+export type PublicUser = Omit<
+  User,
+  'passwordHash' | 'passwordResetToken' | 'passwordResetExpires'
+>;
+
+/** Seuls champs visibles sans compte : ni telephone, ni email, ni reference communautaire, ni secrets. */
+export function toArtistCard(user: User) {
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    role: user.role,
+    city: user.city,
+    discipline: user.discipline,
+    bio: user.bio,
+    avatarUrl: user.avatarUrl,
+    verificationStatus: user.verificationStatus,
+    createdAt: user.createdAt,
+  };
+}
 
 @Injectable()
 export class UsersService {
@@ -27,15 +43,20 @@ export class UsersService {
   ) {}
 
   async create(dto: CreateUserDto): Promise<PublicUser> {
-    if (Buffer.byteLength(dto.password, 'utf8') > 72) throw new BadRequestException('Mot de passe trop long');
-    const existing = await this.usersRepo.findOne({ where: { email: dto.email } });
-    if (existing) throw new ConflictException('Un compte existe deja avec cet email');
+    const phone = requirePhone(dto.phone);
+    if (await this.findByPhone(phone)) {
+      throw new ConflictException('Un compte existe deja avec ce numero');
+    }
+    if (dto.email && (await this.findByEmail(dto.email))) {
+      throw new ConflictException('Un compte existe deja avec cet email');
+    }
 
     const passwordHash = await bcrypt.hash(dto.password, 10);
     const role = dto.role === 'artist' ? UserRole.ARTIST : UserRole.VISITOR;
 
     const user = this.usersRepo.create({
-      email: dto.email,
+      phone,
+      email: dto.email || null,
       fullName: dto.fullName,
       city: dto.city,
       discipline: dto.discipline,
@@ -55,11 +76,23 @@ export class UsersService {
         actorLabel: saved.fullName,
         subjectUserId: saved.id,
         subjectLabel: saved.fullName,
-        meta: { email: saved.email, discipline: saved.discipline ?? null },
+        meta: { phone: saved.phone, discipline: saved.discipline ?? null },
       });
     }
 
     return this.toPublic(saved);
+  }
+
+  /** Numero de telephone, ou email pour les comptes qui en ont un. */
+  async findByIdentifier(identifier: string): Promise<User | null> {
+    const value = identifier.trim();
+    if (value.includes('@')) return this.findByEmail(value);
+    const phone = normalizePhone(value);
+    return phone ? this.findByPhone(phone) : null;
+  }
+
+  findByPhone(phone: string) {
+    return this.usersRepo.findOne({ where: { phone } });
   }
 
   findByEmail(email: string) {
@@ -101,21 +134,22 @@ export class UsersService {
   }
 
   async findOne(id: string): Promise<User | null> {
-    return this.usersRepo.findOne({ where: { id } });
+    return this.usersRepo.findOne({ where: { id }, relations: ['works'] });
   }
 
+  /** Profil visible par tous : oeuvres publiees uniquement. */
   async getPublicProfile(id: string) {
-    const user = await this.usersRepo.findOne({ where: { id }, relations: ['works'] });
+    const user = await this.findOne(id);
     if (!user) throw new NotFoundException('Utilisateur introuvable');
     return {
-      ...publicArtist(user),
-      works: (user.works || []).filter(work => work.moderationStatus === ModerationStatus.PUBLISHED)
-        .map(publicWork),
+      ...toArtistCard(user),
+      works: user.works.filter((w) => w.moderationStatus === ModerationStatus.PUBLISHED),
     };
   }
 
+  /** Profil complet, reserve a son proprietaire. */
   async getOwnProfile(id: string): Promise<PublicUser> {
-    const user = await this.usersRepo.findOne({ where: { id }, relations: ['works'] });
+    const user = await this.findOne(id);
     if (!user) throw new NotFoundException('Utilisateur introuvable');
     return this.toPublic(user);
   }
@@ -124,10 +158,24 @@ export class UsersService {
     const user = await this.usersRepo.findOne({ where: { id } });
     if (!user) throw new NotFoundException('Utilisateur introuvable');
 
-    if (dto.email && dto.email !== user.email) {
-      const taken = await this.findByEmail(dto.email);
-      if (taken) throw new ConflictException('Un compte existe deja avec cet email');
-      user.email = dto.email;
+    if (dto.phone !== undefined) {
+      const phone = dto.phone.trim() ? requirePhone(dto.phone) : null;
+      if (phone && phone !== user.phone && (await this.findByPhone(phone))) {
+        throw new ConflictException('Un compte existe deja avec ce numero');
+      }
+      user.phone = phone;
+    }
+
+    if (dto.email !== undefined) {
+      const email = dto.email || null;
+      if (email && email !== user.email && (await this.findByEmail(email))) {
+        throw new ConflictException('Un compte existe deja avec cet email');
+      }
+      user.email = email;
+    }
+
+    if (!user.phone && !user.email) {
+      throw new BadRequestException('Garde au moins un numero de telephone ou un email.');
     }
 
     if (dto.fullName !== undefined) user.fullName = dto.fullName.trim();
@@ -214,21 +262,33 @@ export class UsersService {
     return this.toPublic(saved);
   }
 
-  async ensureBootstrapAdmin(email: string, password: string, fullName = 'Administrateur Amani') {
-    const existing = await this.findByEmail(email);
-    if (existing) {
-      if (existing.role !== UserRole.ADMIN) {
-        throw new ConflictException('ADMIN_EMAIL appartient deja a un compte non administrateur.');
-      }
-      return this.toPublic(existing);
+  async ensureBootstrapAdmin(
+    ids: { phone?: string; email?: string },
+    password: string,
+    fullName = 'Administrateur Amani',
+  ) {
+    const phone = ids.phone ? requirePhone(ids.phone) : null;
+    const email = ids.email || null;
+    const byPhone = phone ? await this.findByPhone(phone) : null;
+    const byEmail = email ? await this.findByEmail(email) : null;
+    if (byPhone && byEmail && byPhone.id !== byEmail.id) {
+      throw new Error('ADMIN_PHONE et ADMIN_EMAIL appartiennent a deux comptes differents.');
     }
-
-    if (password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
-      throw new BadRequestException('Le mot de passe admin doit contenir au moins 8 caracteres et au plus 72 octets');
-    }
+    const existing = byEmail ?? byPhone;
     const passwordHash = await bcrypt.hash(password, 10);
 
+    if (existing) {
+      existing.phone = phone ?? existing.phone;
+      existing.email = email ?? existing.email;
+      existing.role = UserRole.ADMIN;
+      existing.verificationStatus = VerificationStatus.VERIFIED;
+      existing.passwordHash = passwordHash;
+      existing.fullName = existing.fullName || fullName;
+      return this.toPublic(await this.usersRepo.save(existing));
+    }
+
     const admin = this.usersRepo.create({
+      phone,
       email,
       fullName,
       passwordHash,
@@ -246,16 +306,17 @@ export class UsersService {
         verificationStatus: VerificationStatus.VERIFIED,
         ...(city ? { city } : {}),
       },
-    }).then((users) => users.map(publicArtist));
+    }).then((users) => users.map(toArtistCard));
   }
 
   toPublic(user: User): PublicUser {
-    return {
-      ...publicArtist(user),
-      email: user.email,
-      verificationReference: user.verificationReference,
-      ...(user.works ? { works: user.works.map(publicWork) } : {}),
-    };
+    const {
+      passwordHash: _ph,
+      passwordResetToken: _rt,
+      passwordResetExpires: _re,
+      ...safe
+    } = user;
+    return safe;
   }
 
   async setPasswordResetToken(userId: string, tokenHash: string, expires: Date) {

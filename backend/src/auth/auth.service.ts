@@ -1,31 +1,38 @@
-import { Injectable, UnauthorizedException, BadRequestException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  UnauthorizedException,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { OAuth2Client } from 'google-auth-library';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { UsersService } from '../users/users.service';
-import { User } from '../users/entities/user.entity';
-import { PasswordResetMailService } from './password-reset-mail.service';
+import { User, UserRole } from '../users/entities/user.entity';
+import { ActivityService } from '../activity/activity.service';
+import { ActivityType } from '../activity/entities/activity-log.entity';
+
+const RESET_TTL_MS = 60 * 60 * 1000; // 1 h
 
 @Injectable()
 export class AuthService {
-  private readonly logger = new Logger(AuthService.name);
   private googleClient: OAuth2Client;
 
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
     private config: ConfigService,
-    private resetMail: PasswordResetMailService,
+    private activityService: ActivityService,
   ) {
     this.googleClient = new OAuth2Client(this.config.get<string>('GOOGLE_CLIENT_ID'));
   }
 
-  async login(email: string, password: string) {
-    const user = await this.usersService.findByEmail(email);
+  async login(identifier: string, password: string) {
+    const user = await this.usersService.findByIdentifier(identifier);
     if (!user?.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {
-      throw new UnauthorizedException('Email ou mot de passe incorrect');
+      throw new UnauthorizedException('Numero ou mot de passe incorrect');
     }
     return this.issueToken(user);
   }
@@ -67,29 +74,65 @@ export class AuthService {
     return this.issueToken(user);
   }
 
-  /** Le jeton n'est remis qu'au proprietaire de l'adresse email. */
-  async forgotPassword(email: string) {
-    this.resetMail.assertConfigured();
-    const generic = {
+  /**
+   * Demande de reset : signalee a l'admin, qui cree et transmet le lien.
+   * Reponse toujours identique (anti-enumeration) et aucun jeton cree ici :
+   * une demande anonyme ne doit pas annuler un lien deja transmis.
+   */
+  async forgotPassword(identifier: string) {
+    const user = await this.usersService.findByIdentifier(identifier);
+    if (user && user.role !== UserRole.ADMIN) {
+      const type = ActivityType.PASSWORD_RESET_REQUESTED;
+      const since = new Date(Date.now() - RESET_TTL_MS);
+      if (!(await this.activityService.hasSince(type, user.id, since))) {
+        await this.activityService.log({
+          type,
+          message: `${user.fullName} a oublie son mot de passe.`,
+          subjectUserId: user.id,
+          subjectLabel: user.fullName,
+        });
+      }
+    }
+    return {
       message:
-        'Si un compte avec mot de passe existe pour cet email, un lien de reinitialisation sera envoye. Verifie aussi les courriers indesirables.',
+        "Demande enregistree. Si ce compte existe, l'administrateur Amani t'enverra un lien (valide 1 h).",
     };
+  }
 
-    const user = await this.usersService.findByEmail(email.trim());
-    if (!user?.passwordHash) return generic;
+  /** Reserve a l'admin : le jeton en clair n'existe que dans cette reponse. */
+  async createResetLink(target: { userId?: string; identifier?: string }, adminId: string) {
+    const user = target.userId
+      ? await this.usersService.findOne(target.userId)
+      : await this.usersService.findByIdentifier(target.identifier ?? '');
+    if (!user) throw new NotFoundException('Aucun compte avec ce numero ou cet email.');
+    if (user.role === UserRole.ADMIN) {
+      throw new BadRequestException(
+        'Le mot de passe admin se change dans ton profil ou avec ADMIN_PASSWORD.',
+      );
+    }
 
     const rawToken = crypto.randomBytes(32).toString('hex');
-    const tokenHash = this.hashResetToken(rawToken);
-    const expires = new Date(Date.now() + 60 * 60 * 1000); // 1 h
-    await this.usersService.setPasswordResetToken(user.id, tokenHash, expires);
+    const expires = new Date(Date.now() + RESET_TTL_MS);
+    await this.usersService.setPasswordResetToken(user.id, this.hashResetToken(rawToken), expires);
+    await this.activityService.log({
+      type: ActivityType.PASSWORD_RESET_LINK,
+      message: `Lien de mot de passe cree pour ${user.fullName}.`,
+      actorId: adminId,
+      subjectUserId: user.id,
+      subjectLabel: user.fullName,
+    });
 
-    try {
-      await this.resetMail.send(user.email, rawToken);
-    } catch {
-      // Ne pas logger le lien, le jeton, l'email ou le message SMTP.
-      this.logger.error('Echec de livraison d’un email de reinitialisation.');
-    }
-    return generic;
+    return {
+      path: `/reinitialiser-mot-de-passe?token=${rawToken}`,
+      user: {
+        id: user.id,
+        fullName: user.fullName,
+        role: user.role,
+        city: user.city,
+        phone: user.phone,
+        email: user.email,
+      },
+    };
   }
 
   async resetPassword(token: string, newPassword: string) {
@@ -113,7 +156,7 @@ export class AuthService {
     const user = await this.requireValidResetToken(token);
     return {
       valid: true as const,
-      email: this.maskEmail(user.email),
+      account: this.maskAccount(user),
       expiresAt: user.passwordResetExpires?.toISOString() ?? null,
     };
   }
@@ -128,6 +171,11 @@ export class AuthService {
       throw new BadRequestException('Lien expire ou invalide. Demande un nouveau reset.');
     }
     return user;
+  }
+
+  private maskAccount(user: User) {
+    if (user.phone) return `${user.phone.slice(0, 4)}•••${user.phone.slice(-3)}`;
+    return this.maskEmail(user.email ?? '');
   }
 
   private maskEmail(email: string) {

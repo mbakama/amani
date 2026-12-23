@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import { Work, WorkType, ModerationStatus, WorkSourceType } from './entities/work.entity';
 import { CreateWorkDto } from './dto/create-work.dto';
 import { User } from '../users/entities/user.entity';
+import { toArtistCard } from '../users/users.service';
 import { ActivityService } from '../activity/activity.service';
 import { ActivityType } from '../activity/entities/activity-log.entity';
 import { publicWork } from '../common/public-dto';
@@ -179,14 +180,15 @@ export class WorksService {
     return this.withPublicUrls(saved);
   }
 
-  /** Reecrit localhost → API_PUBLIC_URL pour lecture depuis telephone / LAN */
+  /** Reponse API : artiste reduit aux champs publics, localhost → API_PUBLIC_URL */
   private withPublicUrls(work: Work) {
     const publicBase =
       this.config.get<string>('API_PUBLIC_URL') ||
       `http://localhost:${this.config.get<string>('PORT') || 3001}`;
 
     return {
-      ...publicWork(work),
+      ...work,
+      artist: work.artist ? toArtistCard(work.artist) : work.artist,
       fileUrl: work.fileUrl ? this.rewriteLocalhost(work.fileUrl, publicBase) : work.fileUrl,
     };
   }

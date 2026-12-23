@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import IdentifierField from '@/components/profile/IdentifierField';
 import { apiPost } from '@/lib/api';
 import { getToken } from '@/lib/auth';
 
@@ -12,7 +13,7 @@ const AUTH_IMAGE =
 export default function ForgotPasswordPage() {
   const router = useRouter();
   const [ready, setReady] = useState(false);
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
   const [message, setMessage] = useState('');
 
@@ -29,7 +30,9 @@ export default function ForgotPasswordPage() {
     setStatus('loading');
     setMessage('');
     try {
-      const res = await apiPost<{ message: string }>('/auth/forgot-password', { email: email.trim() });
+      const res = await apiPost<{ message: string }>('/auth/forgot-password', {
+        identifier: identifier.trim(),
+      });
       setStatus('done');
       setMessage(res.message);
     } catch (err) {
@@ -76,61 +79,31 @@ export default function ForgotPasswordPage() {
               Réinitialiser
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-[var(--amani-forest)]/80">
-              Indique l&apos;email de ton compte pour recevoir un lien de réinitialisation.
-              Pour un compte Google, utilise la connexion Google.
+              Indique le numéro de ton compte. L&apos;administrateur Amani t&apos;enverra un lien valable
+              1 h pour choisir un nouveau mot de passe.
             </p>
 
-            {status === 'done' ? (
-              <div className="mt-5 rounded-xl border border-[var(--amani-forest)]/15 bg-[rgba(30,77,61,0.06)] px-4 py-4">
-                <p role="status" className="text-sm text-[var(--amani-ink)]">{message}</p>
-                <button
-                  type="button"
-                  className="mt-3 text-[11px] font-medium text-[var(--amani-bronze)] hover:underline"
-                  onClick={() => {
-                    setStatus('idle');
-                    setMessage('');
-                  }}
-                >
-                  Utiliser un autre email
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3">
-                <label className="block">
-                  <span className="mb-1.5 block text-[11px] tracking-wide text-[var(--amani-forest)]">
-                    Email
-                  </span>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="toi@email.com"
-                    required
-                    autoComplete="email"
-                    className="profile-input"
-                  />
-                </label>
+            <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3">
+              <IdentifierField value={identifier} onChange={setIdentifier} />
 
-                <button
-                  type="submit"
-                  disabled={status === 'loading'}
-                  className="profile-btn-primary mt-1"
-                >
-                  {status === 'loading' ? 'Patientez…' : 'Recevoir le lien'}
-                </button>
+              <button
+                type="submit"
+                disabled={status === 'loading'}
+                className="profile-btn-primary mt-1"
+              >
+                {status === 'loading' ? 'Patientez…' : 'Demander un lien'}
+              </button>
 
-                {message && (
-                  <p
-                    role={status === 'error' ? 'alert' : 'status'}
-                    className={`text-center text-xs ${
-                      status === 'error' ? 'text-[#a32d2d]' : 'text-[var(--amani-forest)]'
-                    }`}
-                  >
-                    {message}
-                  </p>
-                )}
-              </form>
-            )}
+              {message && (
+                <p
+                  className={`text-center text-xs ${
+                    status === 'error' ? 'text-[#a32d2d]' : 'text-[var(--amani-forest)]'
+                  }`}
+                >
+                  {message}
+                </p>
+              )}
+            </form>
 
             <p className="mt-5 text-center text-xs text-[var(--amani-forest)]/75">
               <Link

@@ -16,6 +16,7 @@ Node.js 20 ou plus recent est requis. Consulter `backend/README.md` pour les sec
 
     cd backend
     cp .env.example .env   # DATABASE_*, JWT_SECRET, GOOGLE_CLIENT_ID (optionnel)
+    openssl rand -hex 32   # a coller dans JWT_SECRET : l'API refuse de demarrer sans
     npm install
     npm run start:dev      # API sur http://localhost:3001
 
@@ -34,7 +35,7 @@ Necessite une base PostgreSQL (locale ou hebergee, ex. Railway).
 - Deux niveaux de compte : artiste (valide par un admin) et visiteur (inscription legere, requise pour rejoindre un live)
 - 4 ecrans frontend connectes a l'API : accueil, profil, publication, evenements
 - Selection editoriale hebdomadaire (`isFeatured` sur les oeuvres)
-- Auth email/mot de passe + Google Sign-In (JWT)
+- Auth telephone/mot de passe (email facultatif) + Google Sign-In (JWT)
 - Routes : `/connexion`, `/inscription`, `/profil/moi` (profil connecte)
 - Espace admin `/admin` — panel (sidebar, artistes, selection editoriale)
 - **PWA** : installable (manifest + service worker), page hors-ligne `/offline`
@@ -55,12 +56,19 @@ Necessite une base PostgreSQL (locale ou hebergee, ex. Railway).
 
 Dans `backend/.env` :
 
-    ADMIN_EMAIL=ton@email.com
+    ADMIN_PHONE=0812345678
+    ADMIN_EMAIL=ton@email.com   # facultatif
     ADMIN_PASSWORD=motdepassefort
     ADMIN_NAME=Admin Amani
 
 Au demarrage de l'API, le compte est cree uniquement si l'adresse est libre. Un administrateur existant garde son mot de passe ; un compte non admin portant cette adresse n'est pas promu automatiquement.
 Connecte-toi ensuite sur `/profil/moi`, puis ouvre `/admin`.
+
+### Mot de passe oublie
+
+Aucun SMS ni email n'est envoye pour le moment. Une demande faite sur `/mot-de-passe-oublie`
+arrive dans `/admin/mots-de-passe`, ou l'admin cree un lien (valable 1 h) et l'envoie par WhatsApp
+au numero du compte. Le mot de passe admin se change avec `ADMIN_PASSWORD`.
 
 ## Prochaines etapes suggerees
 

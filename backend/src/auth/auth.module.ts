@@ -5,6 +5,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
+import { ActivityModule } from '../activity/activity.module';
 import { UsersModule } from '../users/users.module';
 import { getJwtSecret } from '../config/security';
 import { PasswordResetMailService } from './password-reset-mail.service';
@@ -13,6 +14,7 @@ import { AuthRateLimitGuard } from './auth-rate-limit.guard';
 @Module({
   imports: [
     UsersModule,
+    ActivityModule,
     PassportModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],

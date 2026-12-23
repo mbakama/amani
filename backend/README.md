@@ -11,7 +11,7 @@
 
 - Node.js 20 ou plus recent est requis (verification effectuee avec Node 24).
 - `synchronize` est desactive par defaut et toujours desactive en production. Pour une base jetable de developpement seulement, `DATABASE_SYNCHRONIZE=true` permet une synchronisation explicite.
-- Compte admin : renseigner `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` dans `.env`. Creation uniquement si l'adresse est libre. Un compte admin existant garde son mot de passe ; une adresse d'un compte non admin provoque un refus, sans promotion automatique.
+- Compte admin : renseigner `ADMIN_PHONE` (et/ou `ADMIN_EMAIL`), `ADMIN_PASSWORD` et `ADMIN_NAME` dans `.env`. Cree ou mis a jour au demarrage si les variables sont presentes.
 
 ## Configuration de production
 
@@ -25,13 +25,9 @@
 
 Ne pas exposer les anciennes valeurs de secret, les fichiers `.env` ou les identifiants SMTP.
 
-## Reinitialisation par email
+## Reinitialisation du mot de passe
 
-Configurer `SMTP_HOST`, `SMTP_PORT` (587 par defaut), `SMTP_FROM`, et si requis `SMTP_USER` / `SMTP_PASSWORD`. TLS est obligatoire : STARTTLS sur 587, TLS direct sur 465. Voir la [documentation SMTP Nodemailer](https://nodemailer.com/smtp).
-
-Sans SMTP ou URL frontend, la demande retourne 503 avec un message clair, quelle que soit l'adresse fournie. Une demande valide retourne seulement un message generique ; le jeton est envoye a l'adresse du compte, jamais dans la reponse HTTP ou les logs. Les anciens jetons emis avant ce correctif sont invalides. Les nouveaux expirent en une heure et sont consommes atomiquement une seule fois.
-
-Les erreurs de livraison sont journalisees sans contenu sensible. La reponse publique reste identique pour une adresse absente, un compte Google ou un compte a mot de passe. Le transport SMTP reel doit etre configure et teste avant ouverture du service ; aucun email reel n'a ete envoye pendant les verifications.
+L'artiste demande un reset via `POST /auth/forgot-password` (numero ou email). La demande est journalisee ; l'administrateur genere le lien via `POST /auth/admin/reset-link` et le transmet hors bande. Le jeton expire en une heure, est hashé cote serveur et n'apparait jamais dans les logs. La reponse publique reste identique que le compte existe ou non (anti-enumeration).
 
 La limitation auth est locale au processus : 20 requetes par IP sur 15 minutes. Une deployment multi-instance doit ajouter une limite partagee au reverse proxy. Les JWT existants ne sont pas revoques par un changement de mot de passe : si l'ancienne API a ete exposee, renouveler le secret JWT pour invalider les anciennes sessions.
 

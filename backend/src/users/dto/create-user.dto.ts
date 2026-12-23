@@ -2,8 +2,12 @@ import { IsEmail, IsString, MinLength, MaxLength, IsOptional, IsIn, ValidateIf }
 import { Transform } from 'class-transformer';
 
 export class CreateUserDto {
+  @IsString()
+  phone: string;
+
+  @IsOptional()
   @IsEmail()
-  email: string;
+  email?: string;
 
   @IsString()
   @MinLength(8)

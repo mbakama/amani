@@ -1,11 +1,14 @@
-import { Controller, Post, Body, Get, Query, UseGuards } from '@nestjs/common';
-import { IsEmail, IsString, MinLength, MaxLength } from 'class-validator';
+import { Controller, Post, Body, Get, Query, Req, UseGuards } from '@nestjs/common';
+import { IsOptional, IsString, IsUUID, MinLength, MaxLength } from 'class-validator';
 import { AuthService } from './auth.service';
 import { AuthRateLimitGuard } from './auth-rate-limit.guard';
+import { AdminGuard } from './admin.guard';
+import { JwtAuthGuard } from './jwt-auth.guard';
 
 class LoginDto {
-  @IsEmail()
-  email: string;
+  // Numero de telephone, ou email
+  @IsString()
+  identifier: string;
 
   @IsString()
   @MinLength(8)
@@ -20,8 +23,19 @@ class GoogleLoginDto {
 }
 
 class ForgotPasswordDto {
-  @IsEmail()
-  email: string;
+  // Numero de telephone, ou email
+  @IsString()
+  identifier: string;
+}
+
+class ResetLinkDto {
+  @IsOptional()
+  @IsUUID()
+  userId?: string;
+
+  @IsOptional()
+  @IsString()
+  identifier?: string;
 }
 
 class ResetPasswordDto {
@@ -42,7 +56,7 @@ export class AuthController {
 
   @Post('login')
   login(@Body() body: LoginDto) {
-    return this.authService.login(body.email, body.password);
+    return this.authService.login(body.identifier, body.password);
   }
 
   @Post('google')
@@ -52,7 +66,13 @@ export class AuthController {
 
   @Post('forgot-password')
   forgotPassword(@Body() body: ForgotPasswordDto) {
-    return this.authService.forgotPassword(body.email);
+    return this.authService.forgotPassword(body.identifier);
+  }
+
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @Post('admin/reset-link')
+  createResetLink(@Body() body: ResetLinkDto, @Req() req: { user: { id: string } }) {
+    return this.authService.createResetLink(body, req.user.id);
   }
 
   @Get('verify-reset-token')
