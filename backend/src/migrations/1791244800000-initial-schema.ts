@@ -17,7 +17,8 @@ export class InitialSchema1791244800000 implements MigrationInterface {
     await queryRunner.query(`CREATE TYPE "events_kind_enum" AS ENUM ('online_live', 'in_person')`);
     await queryRunner.query(`CREATE TABLE "users" (
       "id" uuid CONSTRAINT "PK_a3ffb1c0c8416b9fc6f907b7433" PRIMARY KEY DEFAULT uuid_generate_v4(),
-      "email" varchar NOT NULL CONSTRAINT "UQ_97672ac88f789774dd47f7c8be3" UNIQUE,
+      "phone" varchar(20) CONSTRAINT "UQ_a000cca60bcf04454e727699490" UNIQUE,
+      "email" varchar CONSTRAINT "UQ_97672ac88f789774dd47f7c8be3" UNIQUE,
       "passwordHash" varchar,
       "googleId" varchar CONSTRAINT "UQ_f382af58ab36057334fb262efd5" UNIQUE,
       "fullName" varchar NOT NULL,

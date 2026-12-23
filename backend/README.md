@@ -11,7 +11,27 @@
 
 - Node.js 20 ou plus recent est requis (verification effectuee avec Node 24).
 - `synchronize` est desactive par defaut et toujours desactive en production. Pour une base jetable de developpement seulement, `DATABASE_SYNCHRONIZE=true` permet une synchronisation explicite.
-- Compte admin : renseigner `ADMIN_PHONE` (et/ou `ADMIN_EMAIL`), `ADMIN_PASSWORD` et `ADMIN_NAME` dans `.env`. Cree ou mis a jour au demarrage si les variables sont presentes.
+- Compte admin : renseigner `ADMIN_PHONE` (et/ou `ADMIN_EMAIL`), `ADMIN_PASSWORD` et `ADMIN_NAME` dans `.env`. Cree au demarrage s'il n'existe pas. Un admin existant garde son mot de passe, sauf avec `ADMIN_RESET_PASSWORD=true` (a retirer ensuite) ; seul un numero manquant est ajoute. Si le numero ou l'email appartient a un compte non admin, l'API refuse de demarrer.
+
+## Connexion par telephone
+
+`POST /auth/login` attend `identifier` (numero) et `password`. Les numeros sont valides puis enregistres au format E.164 ; sans indicatif, ils sont lus comme RDC. Seuls les mobiles de RDC (+243) sont acceptes pour le moment (`src/users/phone.ts`). L'email n'est accepte que pour les anciens comptes qui n'ont pas encore de numero ; une fois le numero ajoute au profil, seul celui-ci fonctionne.
+
+### Verification du numero a l'inscription
+
+1. `POST /users/register/code` avec `phone` envoie un code a 6 chiffres. Reponse : `required`, `phone`, `expiresInSeconds`, `resendInSeconds`.
+2. `POST /users/register` avec le champ `code` en plus cree le compte et remplit `phoneVerifiedAt`.
+
+Un code expire apres 10 minutes, sert une seule fois et accepte 5 essais. Renvoi possible apres 60 secondes (l'ancien code est alors annule), 5 envois par numero et par 24 h, 20 demandes par IP sur 15 minutes. Seul un HMAC du code est enregistre ; changer `JWT_SECRET` annule les codes en cours.
+
+`SMS_PROVIDER` choisit l'envoi :
+
+- vide : aucune verification. L'etape 1 repond `required: false` et l'inscription se fait sans code.
+- `log` : developpement seulement, le code s'affiche dans les logs de l'API. L'API refuse de demarrer ainsi en production.
+
+Pour tester sans lire les logs, `SMS_EXPOSE_CODE=true` ajoute le champ `code` a la reponse de l'etape 1. Desactive par defaut, il exige `SMS_PROVIDER=log` et l'API refuse de demarrer ainsi en production. Ne pas l'activer sur un serveur ouvert au public, meme de test : n'importe qui pourrait valider n'importe quel numero.
+
+Pour brancher un vrai fournisseur : ecrire une classe `SmsSender` et l'ajouter dans `createSmsSender` (`src/phone-verification/sms-sender.ts`). Changer de numero depuis le profil ne demande pas encore de code, mais remet `phoneVerifiedAt` a vide.
 
 ## Configuration de production
 
@@ -51,9 +71,16 @@ npm run migration:show
 npm run migration:run
 ```
 
-La migration initiale refuse de s'appliquer si l'une des tables applicatives existe deja. Pour une **base existante**, ne pas appliquer cette baseline : comparer d'abord son schema avec les entites et la migration initiale, sur une copie restauree. Si le schema correspond exactement, la baseline peut etre enregistree comme deja appliquee via `npm run migration:run -- --fake`. Cette commande ecrit l'historique des migrations ; elle ne doit jamais etre executee sans comparaison et sauvegarde prealables. Si le schema differe, preparer une migration d'alignement specifique.
+La migration initiale refuse de s'appliquer si l'une des tables applicatives existe deja. Pour une **base existante**, creee avant les migrations, faire une sauvegarde, essayer d'abord sur une copie restauree, puis :
 
-`npm run migration:revert` supprime les tables de cette baseline et leurs donnees : reserve a une base jetable, pas a une base utilisateur. Les migrations n'ont pas ete executees ni validees contre un PostgreSQL reel pendant le correctif.
+```sh
+npm run build
+npm run migration:adopt
+```
+
+Cette commande enregistre la migration initiale comme deja appliquee, puis execute les suivantes (telephone, email facultatif, codes SMS), sans supprimer de donnees. Elle ne compare pas le reste du schema : si la base a ete modifiee a la main, la comparer d'abord aux entites. Si la migration initiale est deja enregistree, `npm run migration:run` suffit.
+
+`npm run migration:revert` sur la migration initiale supprime les tables et leurs donnees : reserve a une base jetable, pas a une base utilisateur.
 
 ## Verification du correctif
 
@@ -62,4 +89,6 @@ npm run build
 npm test
 ```
 
-Les tests utilisent des donnees synthetiques et des repositories simules. Le test HTTP demarre une API isolee sur un port aleatoire, avec de vrais JWT et guards, sans PostgreSQL ni bootstrap admin. Il couvre les reponses publiques, les droits de publication/moderation et les erreurs de validation.
+Les tests des codes SMS demandent un PostgreSQL et sont ignores sans lui : `TEST_DATABASE_URL=postgresql://... npm test`. Ils n'utilisent qu'un schema a part, supprime a la fin.
+
+Les autres tests utilisent des donnees synthetiques et des repositories simules. Le test HTTP demarre une API isolee sur un port aleatoire, avec de vrais JWT et guards, sans PostgreSQL ni bootstrap admin. Il couvre les reponses publiques, les droits de publication/moderation et les erreurs de validation.
