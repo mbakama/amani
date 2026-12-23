@@ -318,7 +318,7 @@ test('inscription : code consomme en dernier, compte cree seulement si le code e
   assert.equal(saved.phoneVerifiedAt, null);
 });
 
-test('changer de numero annule sa verification', async () => {
+test('changer de numero sans fournisseur SMS annule sa verification', async () => {
   const row = { ...artist, phoneVerifiedAt: new Date() };
   const users = new UsersService({ findOne: async () => row, save: async user => user }, activity, {});
   users.findByPhone = async () => null;
@@ -336,4 +336,40 @@ test('SMS_EXPOSE_CODE : desactive par defaut, refuse en production et sans SMS_P
   assert.throws(() => exposed({ SMS_PROVIDER: 'autre', SMS_EXPOSE_CODE: 'true' }), /SMS_PROVIDER=log/);
   assert.throws(() => exposed({ SMS_EXPOSE_CODE: 'true' }), /SMS_PROVIDER=log/);
   assert.throws(() => exposed({ SMS_PROVIDER: 'log', SMS_EXPOSE_CODE: 'oui' }), /true ou false/);
+});
+
+test('changer de numero : code exige, consomme en dernier, ancien numero garde sinon', async () => {
+  const consumed = [];
+  let row, saved;
+  const verification = { enabled: true, sendCode: async phone => ({ required: true, phone }),
+    consumeCode: async (phone, code) => {
+      consumed.push(phone);
+      if (code !== '123456') throw new Error('code refuse');
+    } };
+  const users = new UsersService({ findOne: async () => ({ ...row }), save: async user => { saved = user; return user; } }, activity, verification);
+  const other = { ...artist, id: 'autre', phone: '+243899999999', email: 'autre@example.invalid' };
+  row = { ...artist, phoneVerifiedAt: null };
+  users.findByPhone = async phone => [row, other].find(user => user.phone === phone) || null;
+  users.findByEmail = async () => other;
+  const update = dto => users.updateProfile(artist.id, dto);
+
+  assert.deepEqual(await users.sendPhoneChangeCode(artist.id, '0823456789'), { required: true, phone: '+243823456789' });
+  assert.deepEqual(await users.sendPhoneChangeCode(artist.id, artist.phone), { required: false });
+  await assert.rejects(users.sendPhoneChangeCode(artist.id, other.phone), error => error.getStatus() === 409);
+  await assert.rejects(users.sendPhoneChangeCode(artist.id, '+250788123456'), error => error.getStatus() === 400);
+
+  await assert.rejects(update({ phone: '0823456789', email: other.email, code: '123456' }), error => error.getStatus() === 409);
+  assert.deepEqual(consumed, []);
+  await assert.rejects(update({ phone: '0823456789' }), /code refuse/);
+  assert.equal(saved, undefined);
+  await update({ phone: '0823456789', code: '123456' });
+  assert.equal(saved.phone, '+243823456789');
+  assert.ok(saved.phoneVerifiedAt instanceof Date);
+
+  consumed.length = 0;
+  await update({ phone: '0812345678', city: 'Goma' });
+  assert.equal(saved.city, 'Goma');
+  row = { ...row, phone: null };
+  await assert.rejects(update({ phone: '0823456789' }), /code refuse/);
+  assert.deepEqual(consumed, ['+243823456789']);
 });

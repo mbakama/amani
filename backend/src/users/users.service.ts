@@ -52,6 +52,14 @@ export class UsersService {
     return this.phoneVerification.sendCode(phone);
   }
 
+  async sendPhoneChangeCode(userId: string, input: string) {
+    const phone = requirePhone(input);
+    const owner = await this.findByPhone(phone);
+    if (owner?.id === userId) return { required: false as const };
+    if (owner) throw new ConflictException('Un compte existe deja avec ce numero');
+    return this.phoneVerification.sendCode(phone);
+  }
+
   async create(dto: CreateUserDto): Promise<PublicUser> {
     const phone = requirePhone(dto.phone);
     if (await this.findByPhone(phone)) {
@@ -174,6 +182,7 @@ export class UsersService {
     const user = await this.usersRepo.findOne({ where: { id } });
     if (!user) throw new NotFoundException('Utilisateur introuvable');
 
+    let phoneToVerify: string | null = null;
     if (dto.phone !== undefined) {
       const phone = dto.phone.trim() ? requirePhone(dto.phone) : null;
       if (!phone && user.phone) {
@@ -182,7 +191,10 @@ export class UsersService {
       if (phone && phone !== user.phone && (await this.findByPhone(phone))) {
         throw new ConflictException('Un compte existe deja avec ce numero');
       }
-      if (phone !== user.phone) user.phoneVerifiedAt = null;
+      if (phone !== user.phone) {
+        user.phoneVerifiedAt = null;
+        phoneToVerify = phone;
+      }
       user.phone = phone;
     }
 
@@ -209,6 +221,12 @@ export class UsersService {
       user.passwordHash = await bcrypt.hash(dto.password, 10);
       user.passwordResetToken = null;
       user.passwordResetExpires = null;
+    }
+
+    // En dernier, comme a l'inscription : une autre erreur ne doit pas user le code.
+    if (phoneToVerify && this.phoneVerification.enabled) {
+      await this.phoneVerification.consumeCode(phoneToVerify, dto.code);
+      user.phoneVerifiedAt = new Date();
     }
 
     const saved = await this.usersRepo.save(user);

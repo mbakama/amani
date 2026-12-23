@@ -2,10 +2,11 @@
 
 import { useCallback, useState } from 'react';
 import Link from 'next/link';
-import { apiPost, type AuthResponse, type PhoneCodeResponse } from '../../lib/api';
+import { apiPost, type AuthResponse } from '../../lib/api';
 import { setSession } from '../../lib/auth';
 import IdentifierField from './IdentifierField';
 import PhoneCodeStep from './PhoneCodeStep';
+import { usePhoneCode } from './usePhoneCode';
 import GoogleSignInButton, { isGoogleConfigured } from './GoogleSignInButton';
 
 export type AuthMode = 'login' | 'register';
@@ -32,13 +33,7 @@ export default function AuthPanel({
   const [verificationReference, setVerificationReference] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const [error, setError] = useState('');
-  const [codeStep, setCodeStep] = useState(false);
-  const [sentCode, setSentCode] = useState<{
-    input: string;
-    phone: string;
-    resendAt: number;
-    expiresAt: number;
-  } | null>(null);
+  const phoneCode = usePhoneCode('/users/register/code');
   const googleEnabled = isGoogleConfigured();
 
   const handleGoogleError = useCallback((message: string) => {
@@ -74,30 +69,16 @@ export default function AuthPanel({
       role: accountType,
       ...(accountType === 'artist' ? { city, discipline, verificationReference } : {}),
     });
+    phoneCode.done();
     await login(phone);
-  }
-
-  async function requestCode() {
-    const res = await apiPost<PhoneCodeResponse>('/users/register/code', { phone });
-    if (!res.required) return register();
-    setSentCode({
-      input: phone,
-      phone: res.phone,
-      resendAt: Date.now() + res.resendInSeconds * 1000,
-      expiresAt: Date.now() + res.expiresInSeconds * 1000,
-    });
-    setCodeStep(true);
   }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    // Retour au formulaire sans changer de numero : le code deja envoye reste valable.
-    if (mode === 'register' && sentCode?.input === phone && Date.now() < sentCode.expiresAt) {
-      setError('');
-      setCodeStep(true);
-      return;
-    }
-    void run(mode === 'register' ? requestCode : () => login(identifier));
+    void run(async () => {
+      if (mode === 'login') return login(identifier);
+      if (!(await phoneCode.request(phone))) await register();
+    });
   }
 
   return (
@@ -139,17 +120,18 @@ export default function AuthPanel({
           </Link>
         </div>
 
-        {codeStep && sentCode ? (
+        {phoneCode.pending ? (
           <PhoneCodeStep
-            phone={sentCode.phone}
-            resendAt={sentCode.resendAt}
+            phone={phoneCode.pending.phone}
+            submitLabel="Créer mon compte"
+            resendAt={phoneCode.pending.resendAt}
             loading={status === 'loading'}
             error={error}
             onSubmit={(code) => void run(() => register(code))}
-            onResend={() => void run(requestCode)}
+            onResend={() => void run(async () => void (await phoneCode.resend(phone)))}
             onBack={() => {
               setError('');
-              setCodeStep(false);
+              phoneCode.back();
             }}
           />
         ) : (

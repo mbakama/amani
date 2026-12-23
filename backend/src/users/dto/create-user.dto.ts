@@ -1,4 +1,5 @@
 import { IsEmail, IsString, MinLength, MaxLength, IsOptional, IsIn, ValidateIf, Matches } from 'class-validator';
+import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 
 export class SendCodeDto {
@@ -7,11 +8,17 @@ export class SendCodeDto {
   phone: string;
 }
 
+/** Code recu par SMS. Requis seulement si un fournisseur SMS est configure. */
+export function IsSmsCode() {
+  return applyDecorators(
+    IsOptional(),
+    Transform(({ value }) => typeof value === 'string' ? value.replace(/\s/g, '') : value),
+    Matches(/^\d{6}$/, { message: 'Le code contient 6 chiffres.' }),
+  );
+}
+
 export class CreateUserDto extends SendCodeDto {
-  // Recu par SMS. Requis seulement si un fournisseur SMS est configure.
-  @IsOptional()
-  @Transform(({ value }) => typeof value === 'string' ? value.replace(/\s/g, '') : value)
-  @Matches(/^\d{6}$/, { message: 'Le code contient 6 chiffres.' })
+  @IsSmsCode()
   code?: string;
 
   @IsOptional()

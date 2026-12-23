@@ -11,7 +11,7 @@
 
 - Node.js 20 ou plus recent est requis (verification effectuee avec Node 24).
 - `synchronize` est desactive par defaut et toujours desactive en production. Pour une base jetable de developpement seulement, `DATABASE_SYNCHRONIZE=true` permet une synchronisation explicite.
-- Compte admin : renseigner `ADMIN_PHONE` (et/ou `ADMIN_EMAIL`), `ADMIN_PASSWORD` et `ADMIN_NAME` dans `.env`. Cree au demarrage s'il n'existe pas. Un admin existant garde son mot de passe, sauf avec `ADMIN_RESET_PASSWORD=true` (a retirer ensuite) ; seul un numero manquant est ajoute. Si le numero ou l'email appartient a un compte non admin, l'API refuse de demarrer.
+- Compte admin : renseigner `ADMIN_PHONE` (et/ou `ADMIN_EMAIL`), `ADMIN_PASSWORD` et `ADMIN_NAME` dans `.env`. Cree au demarrage s'il n'existe pas. Un admin existant garde son mot de passe, sauf avec `ADMIN_RESET_PASSWORD=true` (a retirer ensuite) ; seul un numero manquant est ajoute. Si le numero ou l'email appartient a un compte non admin, l'API refuse de demarrer. Apres un changement de numero de l'admin dans son profil, mettre aussi `ADMIN_PHONE` a jour (ou vider `ADMIN_PASSWORD`) : sinon un second compte admin peut etre cree avec l'ancien numero au redemarrage.
 
 ## Connexion par telephone
 
@@ -22,6 +22,8 @@
 1. `POST /users/register/code` avec `phone` envoie un code a 6 chiffres. Reponse : `required`, `phone`, `expiresInSeconds`, `resendInSeconds`.
 2. `POST /users/register` avec le champ `code` en plus cree le compte et remplit `phoneVerifiedAt`.
 
+Pour changer ou ajouter un numero depuis le profil, memes regles : `POST /users/me/phone-code` avec le nouveau `phone`, puis `PATCH /users/me` avec `phone` et `code`. L'ancien numero reste actif tant que le code n'est pas accepte.
+
 Un code expire apres 10 minutes, sert une seule fois et accepte 5 essais. Renvoi possible apres 60 secondes (l'ancien code est alors annule), 5 envois par numero et par 24 h, 20 demandes par IP sur 15 minutes. Seul un HMAC du code est enregistre ; changer `JWT_SECRET` annule les codes en cours.
 
 `SMS_PROVIDER` choisit l'envoi :
@@ -29,9 +31,9 @@ Un code expire apres 10 minutes, sert une seule fois et accepte 5 essais. Renvoi
 - vide : aucune verification. L'etape 1 repond `required: false` et l'inscription se fait sans code.
 - `log` : developpement seulement, le code s'affiche dans les logs de l'API. L'API refuse de demarrer ainsi en production.
 
-Pour tester sans lire les logs, `SMS_EXPOSE_CODE=true` ajoute le champ `code` a la reponse de l'etape 1. Desactive par defaut, il exige `SMS_PROVIDER=log` et l'API refuse de demarrer ainsi en production. Ne pas l'activer sur un serveur ouvert au public, meme de test : n'importe qui pourrait valider n'importe quel numero.
+Pour tester sans lire les logs, `SMS_EXPOSE_CODE=true` ajoute le champ `code` a la reponse des deux demandes de code. Desactive par defaut, il exige `SMS_PROVIDER=log` et l'API refuse de demarrer ainsi en production. Ne pas l'activer sur un serveur ouvert au public, meme de test : n'importe qui pourrait valider n'importe quel numero.
 
-Pour brancher un vrai fournisseur : ecrire une classe `SmsSender` et l'ajouter dans `createSmsSender` (`src/phone-verification/sms-sender.ts`). Changer de numero depuis le profil ne demande pas encore de code, mais remet `phoneVerifiedAt` a vide.
+Pour brancher un vrai fournisseur : ecrire une classe `SmsSender` et l'ajouter dans `createSmsSender` (`src/phone-verification/sms-sender.ts`).
 
 ## Configuration de production
 

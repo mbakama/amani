@@ -48,6 +48,14 @@ export class UsersController {
     return this.usersService.updateProfile(req.user.id, dto);
   }
 
+  /** Code pour changer de numero. `required: false` si le numero est inchange ou sans fournisseur SMS. */
+  @UseGuards(JwtAuthGuard, AuthRateLimitGuard)
+  @Post('me/phone-code')
+  @HttpCode(200)
+  sendPhoneChangeCode(@Req() req: { user: { id: string } }, @Body() dto: SendCodeDto) {
+    return this.usersService.sendPhoneChangeCode(req.user.id, dto.phone);
+  }
+
   // --- Admin (AVANT :id pour ne pas capturer "admin" comme uuid) ---
 
   @UseGuards(JwtAuthGuard, AdminGuard)

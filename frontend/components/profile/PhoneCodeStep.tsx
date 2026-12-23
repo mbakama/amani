@@ -6,6 +6,7 @@ import { formatPhone } from '../../lib/phone';
 /** Saisie du code recu par SMS. `resendAt` : instant (ms) a partir duquel on peut renvoyer. */
 export default function PhoneCodeStep({
   phone,
+  submitLabel,
   resendAt,
   loading,
   error,
@@ -14,6 +15,7 @@ export default function PhoneCodeStep({
   onBack,
 }: {
   phone: string;
+  submitLabel: string;
   resendAt: number;
   loading: boolean;
   error: string;
@@ -63,7 +65,7 @@ export default function PhoneCodeStep({
       </label>
 
       <button type="submit" disabled={loading} className="profile-btn-primary mt-1">
-        {loading ? 'Patientez…' : 'Créer mon compte'}
+        {loading ? 'Patientez…' : submitLabel}
       </button>
       {error && (
         <p role="alert" className="text-center text-xs text-[#a32d2d]">

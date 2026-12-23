@@ -24,7 +24,7 @@ export class User {
   @Column({ type: 'varchar', length: 20, unique: true, nullable: true })
   phone: string | null;
 
-  // Date de confirmation du numero actuel par code SMS. Null : jamais verifie.
+  // Date de confirmation du numero actuel par code SMS. Null : non verifie.
   @Column({ type: 'timestamptz', nullable: true })
   phoneVerifiedAt: Date | null;
 
