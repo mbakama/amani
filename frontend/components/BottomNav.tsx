@@ -5,6 +5,7 @@ import { useEffect, useState, type FC } from 'react';
 import { usePathname } from 'next/navigation';
 import { Calendar, Home, PlusCircle, Shield, User } from '@primeicons/react';
 import { getSessionUser, getToken, type SessionUser } from '../lib/auth';
+import { isActivePath } from '../lib/nav';
 
 type NavIcon = FC<{ size?: number | string; className?: string }>;
 
@@ -12,7 +13,6 @@ type NavLink = {
   href: string;
   label: string;
   Icon: NavIcon;
-  isActive: (pathname: string) => boolean;
 };
 
 export default function BottomNav() {
@@ -32,28 +32,21 @@ export default function BottomNav() {
       href: '/',
       label: 'Accueil',
       Icon: Home,
-      isActive: (p) => p === '/',
     },
     {
       href: '/evenements',
       label: 'Événements',
       Icon: Calendar,
-      isActive: (p) => p.startsWith('/evenements'),
     },
     {
       href: '/publier',
       label: 'Publier',
       Icon: PlusCircle,
-      isActive: (p) => p.startsWith('/publier'),
     },
     {
       href: !loggedIn ? '/connexion' : '/profil/moi',
       label: loggedIn ? 'Profil' : 'Connexion',
       Icon: User,
-      isActive: (p) =>
-        !loggedIn
-          ? p === '/connexion' || p === '/inscription'
-          : p.startsWith('/profil'),
     },
   ];
 
@@ -64,41 +57,35 @@ export default function BottomNav() {
           href: '/admin',
           label: 'Admin',
           Icon: Shield,
-          isActive: (p: string) => p.startsWith('/admin'),
         },
       ]
     : links;
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-[rgba(30,77,61,0.1)] bg-[rgba(242,244,241,0.96)] pb-[env(safe-area-inset-bottom,0px)] backdrop-blur md:hidden">
-      <div className="mx-auto flex max-w-md justify-around py-2">
+    <nav aria-label="Navigation principale" className="fixed bottom-0 left-0 right-0 z-40 border-t border-[rgba(30,77,61,0.1)] bg-[rgba(242,244,241,0.96)] pb-[env(safe-area-inset-bottom,0px)] backdrop-blur md:hidden">
+      <div className="mx-auto flex max-w-md justify-around py-1">
         {navLinks.map((link) => {
-          const active = link.isActive(pathname);
+          const active =
+            isActivePath(pathname, link.href) ||
+            (link.href === '/connexion' && isActivePath(pathname, '/inscription'));
           return (
             <Link
-              key={link.href + link.label}
+              key={link.href}
               href={link.href}
-              aria-label={link.label}
               aria-current={active ? 'page' : undefined}
-              className={`flex min-h-11 min-w-11 flex-col items-center justify-center gap-1 rounded-xl px-2 transition ${
-                active
-                  ? 'text-[var(--amani-forest)]'
-                  : 'text-[rgba(20,32,28,0.6)]'
+              className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 text-xs transition-colors ${
+                active ? 'font-semibold text-[var(--amani-forest)]' : 'text-[rgba(20,32,28,0.7)]'
               }`}
             >
               <span
-                className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
-                  active ? 'bg-[rgba(30,77,61,0.12)]' : 'bg-transparent'
+                aria-hidden
+                className={`flex h-8 w-14 items-center justify-center rounded-full transition-colors ${
+                  active ? 'bg-[var(--amani-forest)] text-white' : ''
                 }`}
               >
                 <link.Icon size={20} />
               </span>
-              <span
-                className={`h-1 w-1 rounded-full transition ${
-                  active ? 'bg-[var(--amani-forest)]' : 'bg-transparent'
-                }`}
-                aria-hidden
-              />
+              <span className="max-w-full truncate">{link.label}</span>
             </Link>
           );
         })}

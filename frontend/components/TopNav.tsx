@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { getSessionUser, getToken, type SessionUser } from '../lib/auth';
+import { isActivePath } from '../lib/nav';
 
 // Navigation desktop — le bottom nav reste pour mobile.
 // Sur l'accueil : transparente sur le hero, fond solide une fois le scroll demarre.
@@ -31,19 +32,15 @@ export default function TopNav() {
     return () => window.removeEventListener('scroll', onScroll);
   }, [isHome]);
 
-  const profileHref = loggedIn ? '/profil/moi' : '/connexion';
-  const profileLabel = loggedIn ? 'Profil' : 'Connexion';
   const ghost = isHome && !scrolled;
-  const isActive = (href: string) => (href === '/' ? isHome : Boolean(pathname?.startsWith(href)));
-  const linkProps = (href: string) => ({
-    href,
-    'aria-current': isActive(href) ? ('page' as const) : undefined,
-    className: isActive(href)
-      ? `font-medium ${ghost ? 'text-white' : 'text-ink'}`
-      : ghost
-        ? 'hover:text-white'
-        : 'hover:text-ink',
-  });
+  const links = [
+    { href: '/', label: 'Accueil' },
+    { href: '/evenements', label: 'Événements' },
+    { href: '/publier', label: 'Publier' },
+    loggedIn ? { href: '/profil/moi', label: 'Profil' } : { href: '/connexion', label: 'Connexion' },
+    ...(loggedIn ? [] : [{ href: '/inscription', label: 'Inscription' }]),
+    ...(session?.role === 'admin' ? [{ href: '/admin', label: 'Admin' }] : []),
+  ];
 
   return (
     <header
@@ -64,35 +61,17 @@ export default function TopNav() {
             }`}
           />
         </Link>
-        <nav className={`flex items-center gap-8 text-sm ${ghost ? 'text-white/90' : 'text-[rgba(20,32,28,0.65)]'}`}>
-          <Link {...linkProps('/')}>
-            Accueil
-          </Link>
-          <Link {...linkProps('/evenements')}>
-            Événements
-          </Link>
-          <Link {...linkProps('/publier')}>
-            Publier
-          </Link>
-          <Link {...linkProps(profileHref)}>
-            {profileLabel}
-          </Link>
-          {!loggedIn && (
+        <nav aria-label="Navigation principale" className={`site-nav ${ghost ? 'is-ghost' : ''}`}>
+          {links.map((link) => (
             <Link
-              href="/inscription"
-              className={ghost ? 'text-white' : 'text-[var(--amani-bronze)]'}
+              key={link.href}
+              href={link.href}
+              aria-current={isActivePath(pathname, link.href) ? 'page' : undefined}
+              className="site-nav-link"
             >
-              Inscription
+              {link.label}
             </Link>
-          )}
-          {session?.role === 'admin' && (
-            <Link
-              href="/admin"
-              className={ghost ? 'text-white' : 'text-[var(--amani-bronze)]'}
-            >
-              Admin
-            </Link>
-          )}
+          ))}
         </nav>
       </div>
     </header>

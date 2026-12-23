@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Bars, History, Shield, ThLarge, Times, User, Users, VolumeUp } from '@primeicons/react';
 import { clearSession, getSessionUser, getToken } from '../../lib/auth';
+import { isActivePath } from '../../lib/nav';
 
 const NAV = [
   { href: '/admin', label: "Vue d'ensemble", Icon: ThLarge, exact: true },
@@ -60,6 +61,10 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     };
   }, [mobileOpen]);
 
+  const activeItem = NAV.find((item) =>
+    item.exact ? pathname === item.href : isActivePath(pathname, item.href),
+  );
+
   function closeMenu() {
     setMobileOpen(false);
   }
@@ -91,13 +96,12 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
         <nav className="admin-nav">
           {NAV.map((item) => {
-            const active = item.exact
-              ? pathname === item.href
-              : pathname === item.href || pathname.startsWith(`${item.href}/`);
+            const active = item === activeItem;
             return (
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? 'page' : undefined}
                 className={`admin-nav-link ${active ? 'is-active' : ''}`}
                 onClick={closeMenu}
               >
@@ -146,7 +150,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             <Bars size={18} />
             <span>Menu</span>
           </button>
-          <p className="admin-topbar-title">Panel admin</p>
+          <p className="admin-topbar-title">{activeItem?.label ?? 'Panel admin'}</p>
           <Link href="/" className="admin-topbar-link">
             Voir le site
           </Link>
