@@ -12,6 +12,7 @@
     "infobip:setup": "node scripts/infobip-setup.cjs",
     "migration:show": "typeorm migration:show -d dist/data-source.js",
     "migration:run": "typeorm migration:run -d dist/data-source.js",
+    "migration:adopt": "node scripts/adopt-existing-db.cjs",
     "migration:revert": "typeorm migration:revert -d dist/data-source.js"
   },
   "dependencies": {

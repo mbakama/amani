@@ -6,8 +6,9 @@ import { AdminGuard } from './admin.guard';
 import { JwtAuthGuard } from './jwt-auth.guard';
 
 class LoginDto {
-  // Numero de telephone, ou email
+  // Numero de telephone (email : anciens comptes sans numero)
   @IsString()
+  @MaxLength(254)
   identifier: string;
 
   @IsString()
@@ -23,8 +24,9 @@ class GoogleLoginDto {
 }
 
 class ForgotPasswordDto {
-  // Numero de telephone, ou email
+  // Numero de telephone (email : anciens comptes sans numero)
   @IsString()
+  @MaxLength(254)
   identifier: string;
 
   // 'sms' : le client sait saisir un code. Sinon, demande transmise a l'admin.
@@ -48,6 +50,7 @@ class ResetLinkDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(254)
   identifier?: string;
 }
 

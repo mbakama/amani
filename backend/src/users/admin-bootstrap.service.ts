@@ -21,7 +21,7 @@ export class AdminBootstrapService implements OnModuleInit {
       { phone, email },
       password,
       this.config.get<string>('ADMIN_NAME') || 'Administrateur Amani',
-      this.config.get<string>('ADMIN_PASSWORD_FORCE')?.trim() === 'true',
+      this.config.get<string>('ADMIN_RESET_PASSWORD') === 'true',
     );
     this.logger.log(`Compte admin pret : ${admin.phone ?? admin.email}`);
   }

@@ -1,5 +1,6 @@
 import { IsEmail, IsOptional, IsString, IsUrl, MinLength, MaxLength, ValidateIf } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { IsSmsCode } from './create-user.dto';
 
 export class UpdateProfileDto {
   @IsOptional()
@@ -9,10 +10,15 @@ export class UpdateProfileDto {
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   fullName?: string;
 
-  // Vide = retirer (refuse s'il ne reste aucun identifiant)
+  // Peut etre remplace, mais pas vide une fois renseigne
   @IsOptional()
   @IsString()
+  @MaxLength(32, { message: 'Numero de telephone invalide.' })
   phone?: string;
+
+  // Seulement pour changer de numero
+  @IsSmsCode()
+  code?: string;
 
   @IsOptional()
   @ValidateIf((_, v) => v !== '' && v != null)

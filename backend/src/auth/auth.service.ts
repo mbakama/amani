@@ -37,6 +37,11 @@ export class AuthService {
     if (!user?.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {
       throw new UnauthorizedException('Numero ou mot de passe incorrect');
     }
+    // L'email ne sert qu'aux anciens comptes sans numero. Dit apres controle du mot de passe,
+    // pour ne pas reveler a un tiers que le compte existe.
+    if (user.phone && identifier.includes('@')) {
+      throw new UnauthorizedException('Connecte-toi avec ton numero de telephone.');
+    }
     return this.issueToken(user);
   }
 

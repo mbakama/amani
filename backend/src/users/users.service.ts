@@ -12,12 +12,13 @@ import { ModerationStatus } from '../works/entities/work.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { normalizePhone, requirePhone } from './phone';
 import { UpdateProfileDto } from './dto/update-profile.dto';
+import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import { ActivityService } from '../activity/activity.service';
 import { ActivityType } from '../activity/entities/activity-log.entity';
 
 export type PublicUser = Omit<
   User,
-  'passwordHash' | 'passwordResetToken' | 'passwordResetExpires'
+  'passwordHash' | 'passwordResetToken' | 'passwordResetExpires' | 'googleId'
 >;
 
 /** Seuls champs visibles sans compte : ni telephone, ni email, ni reference communautaire, ni secrets. */
@@ -40,7 +41,24 @@ export class UsersService {
   constructor(
     @InjectRepository(User) private usersRepo: Repository<User>,
     private activityService: ActivityService,
+    private phoneVerification: PhoneVerificationService,
   ) {}
+
+  async sendRegistrationCode(input: string) {
+    const phone = requirePhone(input);
+    if (await this.findByPhone(phone)) {
+      throw new ConflictException('Un compte existe deja avec ce numero');
+    }
+    return this.phoneVerification.sendCode(phone);
+  }
+
+  async sendPhoneChangeCode(userId: string, input: string) {
+    const phone = requirePhone(input);
+    const owner = await this.findByPhone(phone);
+    if (owner?.id === userId) return { required: false as const };
+    if (owner) throw new ConflictException('Un compte existe deja avec ce numero');
+    return this.phoneVerification.sendCode(phone);
+  }
 
   async create(dto: CreateUserDto): Promise<PublicUser> {
     const phone = requirePhone(dto.phone);
@@ -52,10 +70,14 @@ export class UsersService {
     }
 
     const passwordHash = await bcrypt.hash(dto.password, 10);
+    // En dernier : une autre erreur du formulaire ne doit pas user le code.
+    const verified = this.phoneVerification.enabled;
+    if (verified) await this.phoneVerification.consumeCode(phone, dto.code);
     const role = dto.role === 'artist' ? UserRole.ARTIST : UserRole.VISITOR;
 
     const user = this.usersRepo.create({
       phone,
+      phoneVerifiedAt: verified ? new Date() : null,
       email: dto.email || null,
       fullName: dto.fullName,
       city: dto.city,
@@ -161,10 +183,18 @@ export class UsersService {
     const user = await this.usersRepo.findOne({ where: { id } });
     if (!user) throw new NotFoundException('Utilisateur introuvable');
 
+    let phoneToVerify: string | null = null;
     if (dto.phone !== undefined) {
       const phone = dto.phone.trim() ? requirePhone(dto.phone) : null;
+      if (!phone && user.phone) {
+        throw new BadRequestException('Le numero sert a te connecter : remplace-le, sans le vider.');
+      }
       if (phone && phone !== user.phone && (await this.findByPhone(phone))) {
         throw new ConflictException('Un compte existe deja avec ce numero');
+      }
+      if (phone !== user.phone) {
+        user.phoneVerifiedAt = null;
+        phoneToVerify = phone;
       }
       user.phone = phone;
     }
@@ -192,6 +222,12 @@ export class UsersService {
       user.passwordHash = await bcrypt.hash(dto.password, 10);
       user.passwordResetToken = null;
       user.passwordResetExpires = null;
+    }
+
+    // En dernier, comme a l'inscription : une autre erreur ne doit pas user le code.
+    if (phoneToVerify && this.phoneVerification.enabled) {
+      await this.phoneVerification.consumeCode(phoneToVerify, dto.code);
+      user.phoneVerifiedAt = new Date();
     }
 
     const saved = await this.usersRepo.save(user);
@@ -265,31 +301,34 @@ export class UsersService {
     return this.toPublic(saved);
   }
 
+  /**
+   * Cree l'admin au premier demarrage. Un admin existant garde son profil et son mot de passe
+   * (sauf resetPassword) ; seul un numero manquant est ajoute. Un compte ordinaire n'est jamais
+   * promu : le numero peut ne pas etre verifie, son titulaire peut ne pas etre l'admin.
+   */
   async ensureBootstrapAdmin(
     ids: { phone?: string; email?: string },
     password: string,
     fullName = 'Administrateur Amani',
-    forcePassword = false,
-  ) {
+    resetPassword = false,
+  ): Promise<PublicUser> {
     const phone = ids.phone ? requirePhone(ids.phone) : null;
     const email = ids.email || null;
     const byPhone = phone ? await this.findByPhone(phone) : null;
     const byEmail = email ? await this.findByEmail(email) : null;
     if (byPhone && byEmail && byPhone.id !== byEmail.id) {
-      throw new Error('ADMIN_PHONE et ADMIN_EMAIL appartiennent a deux comptes differents.');
+      throw new ConflictException('ADMIN_PHONE et ADMIN_EMAIL appartiennent a deux comptes differents.');
     }
-    const existing = byEmail ?? byPhone;
 
+    const existing = byEmail ?? byPhone;
     if (existing) {
-      existing.phone = phone ?? existing.phone;
-      existing.email = email ?? existing.email;
-      // Un admin garde le mot de passe qu'il a choisi (profil ou SMS), sauf demande explicite.
-      if (forcePassword || existing.role !== UserRole.ADMIN || !existing.passwordHash) {
-        existing.passwordHash = await bcrypt.hash(password, 10);
+      if (existing.role !== UserRole.ADMIN) {
+        throw new ConflictException('ADMIN_PHONE ou ADMIN_EMAIL appartient a un compte non admin.');
       }
-      existing.role = UserRole.ADMIN;
-      existing.verificationStatus = VerificationStatus.VERIFIED;
-      existing.fullName = existing.fullName || fullName;
+      const addPhone = Boolean(phone && !existing.phone);
+      if (!addPhone && !resetPassword) return this.toPublic(existing);
+      if (addPhone) existing.phone = phone;
+      if (resetPassword) existing.passwordHash = await bcrypt.hash(password, 10);
       return this.toPublic(await this.usersRepo.save(existing));
     }
 
@@ -320,6 +359,7 @@ export class UsersService {
       passwordHash: _ph,
       passwordResetToken: _rt,
       passwordResetExpires: _re,
+      googleId: _g,
       ...safe
     } = user;
     return safe;

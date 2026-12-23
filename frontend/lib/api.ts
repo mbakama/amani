@@ -80,6 +80,11 @@ export interface AuthResponse {
   };
 }
 
+/** `required: false` : aucun fournisseur SMS configure, l'inscription se fait sans code. */
+export type PhoneCodeResponse =
+  | { required: false }
+  | { required: true; phone: string; expiresInSeconds: number; resendInSeconds: number };
+
 export type ActivityType =
   | 'artist_registered'
   | 'artist_verified'
