@@ -2,9 +2,10 @@
 
 import { useCallback, useState } from 'react';
 import Link from 'next/link';
-import { apiPost, type AuthResponse } from '../../lib/api';
+import { apiPost, type AuthResponse, type PhoneCodeResponse } from '../../lib/api';
 import { setSession } from '../../lib/auth';
 import IdentifierField from './IdentifierField';
+import PhoneCodeStep from './PhoneCodeStep';
 import GoogleSignInButton, { isGoogleConfigured } from './GoogleSignInButton';
 
 export type AuthMode = 'login' | 'register';
@@ -31,6 +32,13 @@ export default function AuthPanel({
   const [verificationReference, setVerificationReference] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const [error, setError] = useState('');
+  const [codeStep, setCodeStep] = useState(false);
+  const [sentCode, setSentCode] = useState<{
+    input: string;
+    phone: string;
+    resendAt: number;
+    expiresAt: number;
+  } | null>(null);
   const googleEnabled = isGoogleConfigured();
 
   const handleGoogleError = useCallback((message: string) => {
@@ -38,35 +46,58 @@ export default function AuthPanel({
     setError(message);
   }, []);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  /** Execute une etape du formulaire en gerant chargement et message d'erreur. */
+  async function run(step: () => Promise<void>) {
     setStatus('loading');
     setError('');
     try {
-      if (mode === 'register') {
-        await apiPost('/users/register', {
-          phone,
-          ...(email.trim() ? { email: email.trim() } : {}),
-          password,
-          fullName,
-          role: accountType,
-          ...(accountType === 'artist'
-            ? { city, discipline, verificationReference }
-            : {}),
-        });
-      }
-
-      const auth = await apiPost<AuthResponse>('/auth/login', {
-        identifier: mode === 'register' ? phone : identifier,
-        password,
-      });
-      setSession(auth);
+      await step();
       setStatus('idle');
-      onSuccess();
     } catch (err) {
       setStatus('error');
       setError(err instanceof Error ? err.message : 'Une erreur est survenue');
     }
+  }
+
+  async function login(loginIdentifier: string) {
+    setSession(await apiPost<AuthResponse>('/auth/login', { identifier: loginIdentifier, password }));
+    onSuccess();
+  }
+
+  async function register(code?: string) {
+    await apiPost('/users/register', {
+      phone,
+      ...(code ? { code } : {}),
+      ...(email.trim() ? { email: email.trim() } : {}),
+      password,
+      fullName,
+      role: accountType,
+      ...(accountType === 'artist' ? { city, discipline, verificationReference } : {}),
+    });
+    await login(phone);
+  }
+
+  async function requestCode() {
+    const res = await apiPost<PhoneCodeResponse>('/users/register/code', { phone });
+    if (!res.required) return register();
+    setSentCode({
+      input: phone,
+      phone: res.phone,
+      resendAt: Date.now() + res.resendInSeconds * 1000,
+      expiresAt: Date.now() + res.expiresInSeconds * 1000,
+    });
+    setCodeStep(true);
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    // Retour au formulaire sans changer de numero : le code deja envoye reste valable.
+    if (mode === 'register' && sentCode?.input === phone && Date.now() < sentCode.expiresAt) {
+      setError('');
+      setCodeStep(true);
+      return;
+    }
+    void run(mode === 'register' ? requestCode : () => login(identifier));
   }
 
   return (
@@ -108,123 +139,140 @@ export default function AuthPanel({
           </Link>
         </div>
 
-        {googleEnabled && (
+        {codeStep && sentCode ? (
+          <PhoneCodeStep
+            phone={sentCode.phone}
+            resendAt={sentCode.resendAt}
+            loading={status === 'loading'}
+            error={error}
+            onSubmit={(code) => void run(() => register(code))}
+            onResend={() => void run(requestCode)}
+            onBack={() => {
+              setError('');
+              setCodeStep(false);
+            }}
+          />
+        ) : (
           <>
-            <GoogleSignInButton onSuccess={onSuccess} onError={handleGoogleError} />
-            <div className="my-5 flex items-center gap-3">
-              <div className="h-px flex-1 bg-[var(--amani-forest)]/15" />
-              <span className="text-[10px] uppercase tracking-[0.14em] text-[var(--amani-forest)]">
-                ou par téléphone
-              </span>
-              <div className="h-px flex-1 bg-[var(--amani-forest)]/15" />
-            </div>
+            {googleEnabled && (
+              <>
+                <GoogleSignInButton onSuccess={onSuccess} onError={handleGoogleError} />
+                <div className="my-5 flex items-center gap-3">
+                  <div className="h-px flex-1 bg-[var(--amani-forest)]/15" />
+                  <span className="text-[10px] uppercase tracking-[0.14em] text-[var(--amani-forest)]">
+                    ou par téléphone
+                  </span>
+                  <div className="h-px flex-1 bg-[var(--amani-forest)]/15" />
+                </div>
+              </>
+            )}
+
+            <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+              {mode === 'register' && (
+                <>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAccountType('visitor')}
+                      className={`profile-chip ${accountType === 'visitor' ? 'is-active' : ''}`}
+                    >
+                      Visiteur
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAccountType('artist')}
+                      className={`profile-chip ${accountType === 'artist' ? 'is-active' : ''}`}
+                    >
+                      Artiste
+                    </button>
+                  </div>
+                  <Field
+                    label="Nom complet"
+                    value={fullName}
+                    onChange={setFullName}
+                    required
+                    placeholder="Ex. Grace Mukendi"
+                  />
+                </>
+              )}
+
+              {mode === 'login' ? (
+                <IdentifierField value={identifier} onChange={setIdentifier} />
+              ) : (
+                <>
+                  <Field
+                    label="Numéro de téléphone"
+                    type="tel"
+                    value={phone}
+                    onChange={setPhone}
+                    required
+                    placeholder="Ex. 0812 345 678"
+                  />
+                  <Field
+                    label="Email (facultatif)"
+                    type="email"
+                    value={email}
+                    onChange={setEmail}
+                    placeholder="toi@email.com"
+                  />
+                </>
+              )}
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-3">
+                  <span className="text-[11px] tracking-wide text-[var(--amani-forest)]">
+                    Mot de passe
+                  </span>
+                  {mode === 'login' && (
+                    <Link
+                      href="/mot-de-passe-oublie"
+                      className="text-[11px] font-medium text-[var(--amani-bronze)] hover:underline"
+                    >
+                      Mot de passe oublié ?
+                    </Link>
+                  )}
+                </div>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="8 caractères minimum"
+                  required
+                  minLength={8}
+                  className="profile-input"
+                />
+              </div>
+
+              {mode === 'register' && accountType === 'artist' && (
+                <>
+                  <Field label="Ville" value={city} onChange={setCity} placeholder="Ex. Kinshasa" />
+                  <Field
+                    label="Discipline"
+                    value={discipline}
+                    onChange={setDiscipline}
+                    placeholder="Ex. guitariste, slameur, poète"
+                  />
+                  <Field
+                    label="Référence communautaire"
+                    value={verificationReference}
+                    onChange={setVerificationReference}
+                    required
+                    placeholder="Assemblée locale ou contact de référence"
+                  />
+                </>
+              )}
+
+              <button type="submit" disabled={status === 'loading'} className="profile-btn-primary mt-1">
+                {status === 'loading'
+                  ? 'Patientez…'
+                  : mode === 'login'
+                    ? 'Se connecter'
+                    : 'Créer mon compte'}
+              </button>
+
+              {error && <p className="text-center text-xs text-[#a32d2d]">{error}</p>}
+            </form>
           </>
         )}
-
-        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-          {mode === 'register' && (
-            <>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setAccountType('visitor')}
-                  className={`profile-chip ${accountType === 'visitor' ? 'is-active' : ''}`}
-                >
-                  Visiteur
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAccountType('artist')}
-                  className={`profile-chip ${accountType === 'artist' ? 'is-active' : ''}`}
-                >
-                  Artiste
-                </button>
-              </div>
-              <Field
-                label="Nom complet"
-                value={fullName}
-                onChange={setFullName}
-                required
-                placeholder="Ex. Grace Mukendi"
-              />
-            </>
-          )}
-
-          {mode === 'login' ? (
-            <IdentifierField value={identifier} onChange={setIdentifier} />
-          ) : (
-            <>
-              <Field
-                label="Numéro de téléphone"
-                type="tel"
-                value={phone}
-                onChange={setPhone}
-                required
-                placeholder="Ex. 0812 345 678"
-              />
-              <Field
-                label="Email (facultatif)"
-                type="email"
-                value={email}
-                onChange={setEmail}
-                placeholder="toi@email.com"
-              />
-            </>
-          )}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between gap-3">
-              <span className="text-[11px] tracking-wide text-[var(--amani-forest)]">
-                Mot de passe
-              </span>
-              {mode === 'login' && (
-                <Link
-                  href="/mot-de-passe-oublie"
-                  className="text-[11px] font-medium text-[var(--amani-bronze)] hover:underline"
-                >
-                  Mot de passe oublié ?
-                </Link>
-              )}
-            </div>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="8 caractères minimum"
-              required
-              minLength={8}
-              className="profile-input"
-            />
-          </div>
-
-          {mode === 'register' && accountType === 'artist' && (
-            <>
-              <Field label="Ville" value={city} onChange={setCity} placeholder="Ex. Kinshasa" />
-              <Field
-                label="Discipline"
-                value={discipline}
-                onChange={setDiscipline}
-                placeholder="Ex. guitariste, slameur, poète"
-              />
-              <Field
-                label="Référence communautaire"
-                value={verificationReference}
-                onChange={setVerificationReference}
-                required
-                placeholder="Assemblée locale ou contact de référence"
-              />
-            </>
-          )}
-
-          <button type="submit" disabled={status === 'loading'} className="profile-btn-primary mt-1">
-            {status === 'loading'
-              ? 'Patientez…'
-              : mode === 'login'
-                ? 'Se connecter'
-                : 'Créer mon compte'}
-          </button>
-
-          {error && <p className="text-center text-xs text-[#a32d2d]">{error}</p>}
-        </form>
 
         <p className="mt-5 text-center text-xs text-[var(--amani-forest)]/75">
           {mode === 'login' ? (

@@ -1,10 +1,18 @@
-import { IsEmail, IsString, MinLength, MaxLength, IsOptional, IsIn, ValidateIf } from 'class-validator';
+import { IsEmail, IsString, MinLength, MaxLength, IsOptional, IsIn, ValidateIf, Matches } from 'class-validator';
 import { Transform } from 'class-transformer';
 
-export class CreateUserDto {
+export class SendCodeDto {
   @IsString({ message: 'Le numero de telephone est requis.' })
   @MaxLength(32, { message: 'Numero de telephone invalide.' })
   phone: string;
+}
+
+export class CreateUserDto extends SendCodeDto {
+  // Recu par SMS. Requis seulement si un fournisseur SMS est configure.
+  @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.replace(/\s/g, '') : value)
+  @Matches(/^\d{6}$/, { message: 'Le code contient 6 chiffres.' })
+  code?: string;
 
   @IsOptional()
   @IsEmail()

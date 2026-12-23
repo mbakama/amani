@@ -12,6 +12,7 @@ import { ModerationStatus } from '../works/entities/work.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { normalizePhone, requirePhone } from './phone';
 import { UpdateProfileDto } from './dto/update-profile.dto';
+import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import { ActivityService } from '../activity/activity.service';
 import { ActivityType } from '../activity/entities/activity-log.entity';
 
@@ -40,7 +41,16 @@ export class UsersService {
   constructor(
     @InjectRepository(User) private usersRepo: Repository<User>,
     private activityService: ActivityService,
+    private phoneVerification: PhoneVerificationService,
   ) {}
+
+  async sendRegistrationCode(input: string) {
+    const phone = requirePhone(input);
+    if (await this.findByPhone(phone)) {
+      throw new ConflictException('Un compte existe deja avec ce numero');
+    }
+    return this.phoneVerification.sendCode(phone);
+  }
 
   async create(dto: CreateUserDto): Promise<PublicUser> {
     const phone = requirePhone(dto.phone);
@@ -52,10 +62,14 @@ export class UsersService {
     }
 
     const passwordHash = await bcrypt.hash(dto.password, 10);
+    // En dernier : une autre erreur du formulaire ne doit pas user le code.
+    const verified = this.phoneVerification.enabled;
+    if (verified) await this.phoneVerification.consumeCode(phone, dto.code);
     const role = dto.role === 'artist' ? UserRole.ARTIST : UserRole.VISITOR;
 
     const user = this.usersRepo.create({
       phone,
+      phoneVerifiedAt: verified ? new Date() : null,
       email: dto.email || null,
       fullName: dto.fullName,
       city: dto.city,
@@ -168,6 +182,7 @@ export class UsersService {
       if (phone && phone !== user.phone && (await this.findByPhone(phone))) {
         throw new ConflictException('Un compte existe deja avec ce numero');
       }
+      if (phone !== user.phone) user.phoneVerifiedAt = null;
       user.phone = phone;
     }
 
@@ -270,7 +285,7 @@ export class UsersService {
   /**
    * Cree l'admin au premier demarrage. Un admin existant garde son profil et son mot de passe
    * (sauf resetPassword) ; seul un numero manquant est ajoute. Un compte ordinaire n'est jamais
-   * promu : les numeros ne sont pas verifies, son titulaire peut ne pas etre l'admin.
+   * promu : le numero peut ne pas etre verifie, son titulaire peut ne pas etre l'admin.
    */
   async ensureBootstrapAdmin(
     ids: { phone?: string; email?: string },

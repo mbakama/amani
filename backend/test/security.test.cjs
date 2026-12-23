@@ -8,6 +8,7 @@ const { validate } = require('class-validator');
 const { WorksService } = require('../dist/works/works.service');
 const { UsersService } = require('../dist/users/users.service');
 const { normalizePhone } = require('../dist/users/phone');
+const { createSmsSender } = require('../dist/phone-verification/sms-sender');
 const { AuthService } = require('../dist/auth/auth.service');
 const { PasswordResetMailService } = require('../dist/auth/password-reset-mail.service');
 const { AuthRateLimitGuard } = require('../dist/auth/auth-rate-limit.guard');
@@ -130,13 +131,13 @@ test('connexion : numero et mot de passe ; email seulement pour un compte sans n
   assert.equal((await auth.login(artist.email, 'motdepasse1')).accessToken, 'jwt');
 });
 
-test('telephone : E.164, +243 par defaut, saisies arbitraires refusees', () => {
+test('telephone : mobiles de RDC en E.164, autres numeros et saisies refuses', () => {
   for (const value of ['0812345678', '812345678', '243812345678', '00243812345678', '+243 812-345-678']) {
     assert.equal(normalizePhone(value), '+243812345678', value);
   }
-  assert.equal(normalizePhone('+250 788 123 456'), '+250788123456');
   for (const value of ['', 'abc', '12', '0000000000', '0812345678abc', 'appelle 0812345678', '0812345678 ext 5',
-    '08123456789012', '+999812345678', '+243111111111', 'a@example.com']) {
+    '08123456789012', '+999812345678', '+243111111111', '0122345678',
+    '+250788123456', '+242066123456', '+33612345678', '0033612345678', 'a@example.com']) {
     assert.equal(normalizePhone(value), null, value);
   }
 });
@@ -284,4 +285,43 @@ test('les URLs medias tierces ne peuvent pas rendre public un upload local retir
   assert.equal(localUploadName(`https://example.invalid/uploads/${filename}`, config), null);
   const controller = new UploadsController({ find: async () => [{ fileUrl: `https://example.invalid/uploads/${filename}` }] }, config);
   await assert.rejects(controller.read(filename, {}), error => error.getStatus() === 404);
+});
+
+test('SMS_PROVIDER : vide desactive, log interdit en production, inconnu refuse', () => {
+  const sender = env => createSmsSender(new ConfigService(env));
+  assert.equal(sender({}), null);
+  assert.equal(typeof sender({ SMS_PROVIDER: 'log' }).send, 'function');
+  assert.throws(() => sender({ SMS_PROVIDER: 'log', NODE_ENV: 'production' }), /interdit en production/);
+  assert.throws(() => sender({ SMS_PROVIDER: 'inconnu' }), /inconnu/);
+});
+
+test('inscription : code consomme en dernier, compte cree seulement si le code est accepte', async () => {
+  const consumed = [];
+  let saved;
+  const repo = { create: input => input, save: async input => { saved = input; return input; } };
+  const verification = { enabled: true, consumeCode: async (phone, code) => {
+    consumed.push(phone);
+    if (code !== '123456') throw new Error('code refuse');
+  } };
+  const users = new UsersService(repo, activity, verification);
+  users.findByPhone = async () => null;
+  users.findByEmail = async () => artist;
+  const dto = { phone: '0812345678', fullName: 'Test', password: 'safe-password' };
+  await assert.rejects(users.create({ ...dto, email: artist.email, code: '123456' }), error => error.getStatus() === 409);
+  assert.deepEqual(consumed, []);
+  await assert.rejects(users.create({ ...dto, code: '000000' }), /code refuse/);
+  assert.equal(saved, undefined);
+  await users.create({ ...dto, code: '123456' });
+  assert.ok(saved.phoneVerifiedAt instanceof Date);
+  verification.enabled = false;
+  await users.create(dto);
+  assert.equal(saved.phoneVerifiedAt, null);
+});
+
+test('changer de numero annule sa verification', async () => {
+  const row = { ...artist, phoneVerifiedAt: new Date() };
+  const users = new UsersService({ findOne: async () => row, save: async user => user }, activity, {});
+  users.findByPhone = async () => null;
+  assert.ok((await users.updateProfile(artist.id, { phone: '0812345678' })).phoneVerifiedAt);
+  assert.equal((await users.updateProfile(artist.id, { phone: '0823456789' })).phoneVerifiedAt, null);
 });

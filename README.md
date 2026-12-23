@@ -64,9 +64,14 @@ Dans `backend/.env` :
 Au demarrage de l'API, le compte est cree uniquement si le numero et l'adresse sont libres. Un administrateur existant garde son mot de passe (un `ADMIN_PHONE` manquant est ajoute a son compte) ; si le numero ou l'adresse appartient a un compte non admin, l'API refuse de demarrer.
 Connecte-toi ensuite sur `/profil/moi`, puis ouvre `/admin`.
 
+### Code de verification a l'inscription
+
+En developpement (`SMS_PROVIDER=log`), le code a 6 chiffres s'affiche dans les logs de l'API.
+Aucun fournisseur SMS n'est encore branche : voir `backend/README.md`.
+
 ### Mot de passe oublie
 
-Aucun SMS ni email n'est envoye pour le moment. Une demande faite sur `/mot-de-passe-oublie`
+Une demande faite sur `/mot-de-passe-oublie`
 arrive dans `/admin/mots-de-passe`, ou l'admin cree un lien (valable 1 h) et l'envoie par WhatsApp
 au numero du compte. Le mot de passe admin se change dans son profil ; s'il est perdu, demarrer une fois l'API avec
 `ADMIN_RESET_PASSWORD=true` et le nouveau `ADMIN_PASSWORD`.

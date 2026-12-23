@@ -15,7 +15,21 @@
 
 ## Connexion par telephone
 
-`POST /auth/login` attend `identifier` (numero) et `password`. Les numeros sont valides puis enregistres au format E.164 ; sans indicatif, ils sont lus comme RDC (+243). L'email n'est accepte que pour les anciens comptes qui n'ont pas encore de numero ; une fois le numero ajoute au profil, seul celui-ci fonctionne. Les numeros ne sont pas verifies par SMS.
+`POST /auth/login` attend `identifier` (numero) et `password`. Les numeros sont valides puis enregistres au format E.164 ; sans indicatif, ils sont lus comme RDC. Seuls les mobiles de RDC (+243) sont acceptes pour le moment (`src/users/phone.ts`). L'email n'est accepte que pour les anciens comptes qui n'ont pas encore de numero ; une fois le numero ajoute au profil, seul celui-ci fonctionne.
+
+### Verification du numero a l'inscription
+
+1. `POST /users/register/code` avec `phone` envoie un code a 6 chiffres. Reponse : `required`, `phone`, `expiresInSeconds`, `resendInSeconds`.
+2. `POST /users/register` avec le champ `code` en plus cree le compte et remplit `phoneVerifiedAt`.
+
+Un code expire apres 10 minutes, sert une seule fois et accepte 5 essais. Renvoi possible apres 60 secondes (l'ancien code est alors annule), 5 envois par numero et par 24 h, 20 demandes par IP sur 15 minutes. Seul un HMAC du code est enregistre ; changer `JWT_SECRET` annule les codes en cours.
+
+`SMS_PROVIDER` choisit l'envoi :
+
+- vide : aucune verification. L'etape 1 repond `required: false` et l'inscription se fait sans code.
+- `log` : developpement seulement, le code s'affiche dans les logs de l'API. L'API refuse de demarrer ainsi en production.
+
+Pour brancher un vrai fournisseur : ecrire une classe `SmsSender` et l'ajouter dans `createSmsSender` (`src/phone-verification/sms-sender.ts`). Changer de numero depuis le profil ne demande pas encore de code, mais remet `phoneVerifiedAt` a vide.
 
 ## Configuration de production
 
@@ -62,7 +76,7 @@ npm run build
 npm run migration:adopt
 ```
 
-Cette commande enregistre la migration initiale comme deja appliquee, puis execute les suivantes : colonne `phone` et email facultatif, sans supprimer de donnees. Elle ne compare pas le reste du schema : si la base a ete modifiee a la main, la comparer d'abord aux entites. Si la migration initiale est deja enregistree, `npm run migration:run` suffit.
+Cette commande enregistre la migration initiale comme deja appliquee, puis execute les suivantes (telephone, email facultatif, codes SMS), sans supprimer de donnees. Elle ne compare pas le reste du schema : si la base a ete modifiee a la main, la comparer d'abord aux entites. Si la migration initiale est deja enregistree, `npm run migration:run` suffit.
 
 `npm run migration:revert` sur la migration initiale supprime les tables et leurs donnees : reserve a une base jetable, pas a une base utilisateur.
 
@@ -73,4 +87,6 @@ npm run build
 npm test
 ```
 
-Les tests utilisent des donnees synthetiques et des repositories simules. Le test HTTP demarre une API isolee sur un port aleatoire, avec de vrais JWT et guards, sans PostgreSQL ni bootstrap admin. Il couvre les reponses publiques, les droits de publication/moderation et les erreurs de validation.
+Les tests des codes SMS demandent un PostgreSQL et sont ignores sans lui : `TEST_DATABASE_URL=postgresql://... npm test`. Ils n'utilisent qu'un schema a part, supprime a la fin.
+
+Les autres tests utilisent des donnees synthetiques et des repositories simules. Le test HTTP demarre une API isolee sur un port aleatoire, avec de vrais JWT et guards, sans PostgreSQL ni bootstrap admin. Il couvre les reponses publiques, les droits de publication/moderation et les erreurs de validation.
