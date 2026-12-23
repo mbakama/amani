@@ -9,9 +9,10 @@ export class UpdateProfileDto {
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   fullName?: string;
 
-  // Vide = retirer (refuse s'il ne reste aucun identifiant)
+  // Peut etre remplace, mais pas vide une fois renseigne
   @IsOptional()
   @IsString()
+  @MaxLength(32, { message: 'Numero de telephone invalide.' })
   phone?: string;
 
   @IsOptional()

@@ -17,7 +17,7 @@ import { ActivityType } from '../activity/entities/activity-log.entity';
 
 export type PublicUser = Omit<
   User,
-  'passwordHash' | 'passwordResetToken' | 'passwordResetExpires'
+  'passwordHash' | 'passwordResetToken' | 'passwordResetExpires' | 'googleId'
 >;
 
 /** Seuls champs visibles sans compte : ni telephone, ni email, ni reference communautaire, ni secrets. */
@@ -92,7 +92,9 @@ export class UsersService {
   }
 
   findByPhone(phone: string) {
-    return this.usersRepo.findOne({ where: { phone } });
+    return this.usersRepo.createQueryBuilder('user')
+      .addSelect('user.passwordHash')
+      .where('user.phone = :phone', { phone }).getOne();
   }
 
   findByEmail(email: string) {
@@ -160,6 +162,9 @@ export class UsersService {
 
     if (dto.phone !== undefined) {
       const phone = dto.phone.trim() ? requirePhone(dto.phone) : null;
+      if (!phone && user.phone) {
+        throw new BadRequestException('Le numero sert a te connecter : remplace-le, sans le vider.');
+      }
       if (phone && phone !== user.phone && (await this.findByPhone(phone))) {
         throw new ConflictException('Un compte existe deja avec ce numero');
       }
@@ -262,28 +267,34 @@ export class UsersService {
     return this.toPublic(saved);
   }
 
+  /**
+   * Cree l'admin au premier demarrage. Un admin existant garde son profil et son mot de passe
+   * (sauf resetPassword) ; seul un numero manquant est ajoute. Un compte ordinaire n'est jamais
+   * promu : les numeros ne sont pas verifies, son titulaire peut ne pas etre l'admin.
+   */
   async ensureBootstrapAdmin(
     ids: { phone?: string; email?: string },
     password: string,
     fullName = 'Administrateur Amani',
-  ) {
+    resetPassword = false,
+  ): Promise<PublicUser> {
     const phone = ids.phone ? requirePhone(ids.phone) : null;
     const email = ids.email || null;
     const byPhone = phone ? await this.findByPhone(phone) : null;
     const byEmail = email ? await this.findByEmail(email) : null;
     if (byPhone && byEmail && byPhone.id !== byEmail.id) {
-      throw new Error('ADMIN_PHONE et ADMIN_EMAIL appartiennent a deux comptes differents.');
+      throw new ConflictException('ADMIN_PHONE et ADMIN_EMAIL appartiennent a deux comptes differents.');
     }
-    const existing = byEmail ?? byPhone;
-    const passwordHash = await bcrypt.hash(password, 10);
 
+    const existing = byEmail ?? byPhone;
     if (existing) {
-      existing.phone = phone ?? existing.phone;
-      existing.email = email ?? existing.email;
-      existing.role = UserRole.ADMIN;
-      existing.verificationStatus = VerificationStatus.VERIFIED;
-      existing.passwordHash = passwordHash;
-      existing.fullName = existing.fullName || fullName;
+      if (existing.role !== UserRole.ADMIN) {
+        throw new ConflictException('ADMIN_PHONE ou ADMIN_EMAIL appartient a un compte non admin.');
+      }
+      const addPhone = Boolean(phone && !existing.phone);
+      if (!addPhone && !resetPassword) return this.toPublic(existing);
+      if (addPhone) existing.phone = phone;
+      if (resetPassword) existing.passwordHash = await bcrypt.hash(password, 10);
       return this.toPublic(await this.usersRepo.save(existing));
     }
 
@@ -291,7 +302,7 @@ export class UsersService {
       phone,
       email,
       fullName,
-      passwordHash,
+      passwordHash: await bcrypt.hash(password, 10),
       role: UserRole.ADMIN,
       verificationStatus: VerificationStatus.VERIFIED,
       googleId: null,
@@ -314,6 +325,7 @@ export class UsersService {
       passwordHash: _ph,
       passwordResetToken: _rt,
       passwordResetExpires: _re,
+      googleId: _g,
       ...safe
     } = user;
     return safe;

@@ -11,7 +11,11 @@
 
 - Node.js 20 ou plus recent est requis (verification effectuee avec Node 24).
 - `synchronize` est desactive par defaut et toujours desactive en production. Pour une base jetable de developpement seulement, `DATABASE_SYNCHRONIZE=true` permet une synchronisation explicite.
-- Compte admin : renseigner `ADMIN_PHONE` (et/ou `ADMIN_EMAIL`), `ADMIN_PASSWORD` et `ADMIN_NAME` dans `.env`. Cree ou mis a jour au demarrage si les variables sont presentes.
+- Compte admin : renseigner `ADMIN_PHONE` (et/ou `ADMIN_EMAIL`), `ADMIN_PASSWORD` et `ADMIN_NAME` dans `.env`. Cree au demarrage s'il n'existe pas. Un admin existant garde son mot de passe, sauf avec `ADMIN_RESET_PASSWORD=true` (a retirer ensuite) ; seul un numero manquant est ajoute. Si le numero ou l'email appartient a un compte non admin, l'API refuse de demarrer.
+
+## Connexion par telephone
+
+`POST /auth/login` attend `identifier` (numero) et `password`. Les numeros sont valides puis enregistres au format E.164 ; sans indicatif, ils sont lus comme RDC (+243). L'email n'est accepte que pour les anciens comptes qui n'ont pas encore de numero ; une fois le numero ajoute au profil, seul celui-ci fonctionne. Les numeros ne sont pas verifies par SMS.
 
 ## Configuration de production
 
@@ -51,9 +55,16 @@ npm run migration:show
 npm run migration:run
 ```
 
-La migration initiale refuse de s'appliquer si l'une des tables applicatives existe deja. Pour une **base existante**, ne pas appliquer cette baseline : comparer d'abord son schema avec les entites et la migration initiale, sur une copie restauree. Si le schema correspond exactement, la baseline peut etre enregistree comme deja appliquee via `npm run migration:run -- --fake`. Cette commande ecrit l'historique des migrations ; elle ne doit jamais etre executee sans comparaison et sauvegarde prealables. Si le schema differe, preparer une migration d'alignement specifique.
+La migration initiale refuse de s'appliquer si l'une des tables applicatives existe deja. Pour une **base existante**, creee avant les migrations, faire une sauvegarde, essayer d'abord sur une copie restauree, puis :
 
-`npm run migration:revert` supprime les tables de cette baseline et leurs donnees : reserve a une base jetable, pas a une base utilisateur. Les migrations n'ont pas ete executees ni validees contre un PostgreSQL reel pendant le correctif.
+```sh
+npm run build
+npm run migration:adopt
+```
+
+Cette commande enregistre la migration initiale comme deja appliquee, puis execute les suivantes : colonne `phone` et email facultatif, sans supprimer de donnees. Elle ne compare pas le reste du schema : si la base a ete modifiee a la main, la comparer d'abord aux entites. Si la migration initiale est deja enregistree, `npm run migration:run` suffit.
+
+`npm run migration:revert` sur la migration initiale supprime les tables et leurs donnees : reserve a une base jetable, pas a une base utilisateur.
 
 ## Verification du correctif
 

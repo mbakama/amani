@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 
-/** Telephone par defaut ; l'email reste possible pour les comptes qui en ont un. */
+/** Telephone par defaut ; l'email ne sert qu'aux anciens comptes sans numero. */
 export default function IdentifierField({
   value,
   onChange,
@@ -29,7 +29,7 @@ export default function IdentifierField({
           }}
           className="text-[11px] font-medium text-[var(--amani-bronze)] hover:underline"
         >
-          {byEmail ? 'Utiliser mon numéro' : 'Utiliser mon email'}
+          {byEmail ? 'Utiliser mon numéro' : 'Compte sans numéro ?'}
         </button>
       </div>
       <input

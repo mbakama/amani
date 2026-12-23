@@ -175,7 +175,7 @@ export default function AdminProfilPage() {
                   autoComplete="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  required={!profile.email}
+                  required={Boolean(profile.phone) || !profile.email}
                   placeholder="Ex. 0812 345 678"
                 />
               </label>

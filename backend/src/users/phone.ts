@@ -1,10 +1,13 @@
 import { BadRequestException } from '@nestjs/common';
-import { parsePhoneNumberFromString } from 'libphonenumber-js';
+import { parsePhoneNumberFromString } from 'libphonenumber-js/max';
 
-/** Format unique en base (+243812345678). Sans indicatif, le numero est lu comme RDC. */
+/**
+ * Format unique en base : E.164 (+243812345678). Sans indicatif, le numero est lu comme RDC.
+ * `extract: false` : la saisie entiere doit etre un numero, pas un texte qui en contient un.
+ */
 export function normalizePhone(input: string): string | null {
-  const phone = parsePhoneNumberFromString(input.trim(), 'CD');
-  return phone?.isValid() ? phone.number : null;
+  const phone = parsePhoneNumberFromString(input.trim(), { defaultCountry: 'CD', extract: false });
+  return phone?.isValid() && !phone.ext ? phone.number : null;
 }
 
 export function requirePhone(input: string): string {

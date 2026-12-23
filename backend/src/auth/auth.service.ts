@@ -34,6 +34,11 @@ export class AuthService {
     if (!user?.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {
       throw new UnauthorizedException('Numero ou mot de passe incorrect');
     }
+    // L'email ne sert qu'aux anciens comptes sans numero. Dit apres controle du mot de passe,
+    // pour ne pas reveler a un tiers que le compte existe.
+    if (user.phone && identifier.includes('@')) {
+      throw new UnauthorizedException('Connecte-toi avec ton numero de telephone.');
+    }
     return this.issueToken(user);
   }
 
@@ -107,7 +112,7 @@ export class AuthService {
     if (!user) throw new NotFoundException('Aucun compte avec ce numero ou cet email.');
     if (user.role === UserRole.ADMIN) {
       throw new BadRequestException(
-        'Le mot de passe admin se change dans ton profil ou avec ADMIN_PASSWORD.',
+        'Le mot de passe admin se change dans ton profil.',
       );
     }
 

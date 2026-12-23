@@ -50,9 +50,8 @@ test('HTTP : acces public filtre, comptes prives proteges, publication et modera
     increment: async criteria => ({ affected: works.some(work => work.id === criteria.id && work.moderationStatus === criteria.moderationStatus) ? 1 : 0 }),
   };
   const workService = new WorksService(repo, config, activity);
-  const authService = new AuthService({}, {}, config, { assertConfigured: () => {
-    const { ServiceUnavailableException } = require('@nestjs/common'); throw new ServiceUnavailableException('SMTP indisponible');
-  } });
+  userService.findByIdentifier = async () => null;
+  const authService = new AuthService(userService, {}, config, activity);
   class TestModule {}
   Module({
     imports: [PassportModule, JwtModule.register({ secret })],
@@ -100,7 +99,7 @@ test('HTTP : acces public filtre, comptes prives proteges, publication et modera
     assert.equal((await request('/works', 'artist', { type: 'music', sourceType: 'file', title: 'Vide' })).status, 400);
     assert.equal((await request(`/works/${ids.published}/feature`, 'visitor', { isFeatured: true }, 'PATCH')).status, 403);
     assert.equal((await request(`/works/${ids.published}/feature`, 'admin', { isFeatured: 'false' }, 'PATCH')).status, 400);
-    assert.equal((await request('/auth/forgot-password', null, { email: 'test@example.invalid' })).status, 503);
+    assert.equal((await request('/auth/forgot-password', null, { identifier: '0812345678' })).status, 201);
     assert.equal((await request('/auth/reset-password', null, { token: 'old', password: 'short' })).status, 400);
   } finally {
     await app.close();

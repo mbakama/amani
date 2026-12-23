@@ -1,11 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const bcrypt = require('bcrypt');
 const { ConfigService } = require('@nestjs/config');
 const { plainToInstance } = require('class-transformer');
 const { validate } = require('class-validator');
 const { WorksService } = require('../dist/works/works.service');
 const { UsersService } = require('../dist/users/users.service');
+const { normalizePhone } = require('../dist/users/phone');
 const { AuthService } = require('../dist/auth/auth.service');
 const { PasswordResetMailService } = require('../dist/auth/password-reset-mail.service');
 const { AuthRateLimitGuard } = require('../dist/auth/auth-rate-limit.guard');
@@ -20,7 +22,7 @@ const { localUploadName } = require('../dist/works/local-upload');
 
 const artist = {
   id: '5aa0b090-2429-47c8-aead-c3f5bbec0c36', fullName: 'Artiste de test', role: 'artist',
-  email: 'synthetic@example.invalid', verificationStatus: 'verified',
+  phone: '+243812345678', email: 'synthetic@example.invalid', verificationStatus: 'verified',
   passwordHash: 'SYNTHETIC_HASH', passwordResetToken: 'SYNTHETIC_RESET',
   passwordResetExpires: new Date(Date.now() + 3600000), googleId: 'SYNTHETIC_GOOGLE',
   verificationReference: 'SYNTHETIC_REFERENCE',
@@ -32,7 +34,7 @@ const activity = { log: async () => {} };
 function noPrivateData(value) {
   if (!value || typeof value !== 'object') return;
   for (const [key, entry] of Object.entries(value)) {
-    assert.ok(!['passwordHash', 'passwordResetToken', 'passwordResetExpires', 'googleId', 'email', 'verificationReference'].includes(key), key);
+    assert.ok(!['passwordHash', 'passwordResetToken', 'passwordResetExpires', 'googleId', 'phone', 'email', 'verificationReference'].includes(key), key);
     noPrivateData(entry);
   }
 }
@@ -48,8 +50,10 @@ test('toutes les reponses œuvres eliminent les informations privees de l’arti
 });
 
 test('profil public filtre la moderation ; profil prive conserve les informations du titulaire', async () => {
-  const user = { ...artist, works: [work, { ...work, id: 'removed', moderationStatus: 'removed' },
-    { ...work, id: 'flagged', moderationStatus: 'flagged' }] };
+  // Comme en base : la relation user.works ne recharge pas l'artiste.
+  const { artist: _artist, ...row } = work;
+  const user = { ...artist, works: [row, { ...row, id: 'removed', moderationStatus: 'removed' },
+    { ...row, id: 'flagged', moderationStatus: 'flagged' }] };
   const service = new UsersService({ findOne: async () => user }, activity);
   const profile = await service.getPublicProfile(user.id);
   assert.equal(profile.works.length, 1);
@@ -71,28 +75,70 @@ test('detail et compteur refusent les œuvres retirees et signalees', async () =
   }
 });
 
-test('forgot-password remet le jeton uniquement au transport email, avec reponse uniforme', async () => {
-  let storedHash, deliveredToken;
-  const users = { findByEmail: async () => artist, setPasswordResetToken: async (_id, hash) => { storedHash = hash; } };
-  const mail = { assertConfigured: () => {}, send: async (email, token) => {
-    assert.equal(email, artist.email); deliveredToken = token;
-  } };
-  const auth = new AuthService(users, {}, config, mail);
-  const response = await auth.forgotPassword(artist.email);
+test('forgot-password : aucun jeton cree, demande signalee a l\'admin, reponse uniforme', async () => {
+  const logs = [];
+  const journal = { hasSince: async () => logs.length > 0, log: async entry => { logs.push(entry); } };
+  const users = { findByIdentifier: async () => artist,
+    setPasswordResetToken: () => assert.fail('une demande anonyme ne doit pas creer de jeton') };
+  const auth = new AuthService(users, {}, config, journal);
+  const response = await auth.forgotPassword(artist.phone);
   assert.deepEqual(Object.keys(response), ['message']);
-  assert.match(deliveredToken, /^[a-f0-9]{64}$/);
-  assert.notEqual(storedHash, deliveredToken);
-  assert.notEqual(storedHash, crypto.createHash('sha256').update(deliveredToken).digest('hex'));
-  users.findByEmail = async () => null;
-  assert.deepEqual(await auth.forgotPassword('unknown@example.invalid'), response);
-  users.findByEmail = async () => ({ ...artist, passwordHash: null });
-  assert.deepEqual(await auth.forgotPassword(artist.email), response);
+  assert.deepEqual(await auth.forgotPassword(artist.phone), response);
+  assert.deepEqual(logs.map(entry => [entry.type, entry.subjectUserId]), [['password_reset_requested', artist.id]]);
+  for (const user of [null, { ...artist, role: 'admin' }]) {
+    users.findByIdentifier = async () => user;
+    assert.deepEqual(await auth.forgotPassword('0899999999'), response);
+  }
+  assert.equal(logs.length, 1);
 });
 
-test('absence de SMTP refuse la demande avant toute lecture de compte', async () => {
-  const mail = new PasswordResetMailService(new ConfigService({}));
-  const auth = new AuthService({ findByEmail: () => assert.fail('ne doit pas lire le compte') }, {}, config, mail);
-  await assert.rejects(auth.forgotPassword(artist.email), error => error.getStatus() === 503);
+test('lien de reset : jeton remis a l\'admin seulement, stocke hache, refuse pour un compte admin', async () => {
+  let storedHash;
+  const users = { findByIdentifier: async () => artist, setPasswordResetToken: async (_id, hash) => { storedHash = hash; } };
+  const auth = new AuthService(users, {}, config, activity);
+  const { path } = await auth.createResetLink({ identifier: artist.phone }, 'admin-id');
+  const token = path.split('token=')[1];
+  assert.match(token, /^[a-f0-9]{64}$/);
+  assert.notEqual(storedHash, token);
+  assert.notEqual(storedHash, crypto.createHash('sha256').update(token).digest('hex'));
+  users.findByIdentifier = async () => ({ ...artist, role: 'admin' });
+  await assert.rejects(auth.createResetLink({ identifier: artist.phone }, 'admin-id'), error => error.getStatus() === 400);
+});
+
+test('connexion : numero et mot de passe ; email seulement pour un compte sans numero', async () => {
+  const passwordHash = await bcrypt.hash('motdepasse1', 4);
+  // Reproduit select: false : le hash n'est lu que s'il est demande explicitement.
+  let row = { ...artist, passwordHash };
+  const repo = { createQueryBuilder: () => {
+    let withHash = false, criteria;
+    const query = { addSelect: field => { withHash = [field].flat().includes('user.passwordHash'); return query; },
+      where: (_sql, params) => { criteria = params; return query; },
+      getOne: async () => {
+        const [key, value] = Object.entries(criteria)[0];
+        return row[key] === value ? { ...row, passwordHash: withHash ? row.passwordHash : undefined } : null;
+      } };
+    return query;
+  } };
+  const auth = new AuthService(new UsersService(repo, activity), { sign: () => 'jwt' }, config, activity);
+  const refused = error => error.getStatus() === 401;
+  for (const phone of ['0812345678', '+243 812 345 678']) assert.equal((await auth.login(phone, 'motdepasse1')).accessToken, 'jwt');
+  await assert.rejects(auth.login('0812345678', 'mauvais-mdp'), refused);
+  await assert.rejects(auth.login('pas un numero', 'motdepasse1'), refused);
+  await assert.rejects(auth.login(artist.email, 'motdepasse1'), /numero de telephone/);
+  await assert.rejects(auth.login(artist.email, 'mauvais-mdp'), /incorrect/);
+  row = { ...row, phone: null };
+  assert.equal((await auth.login(artist.email, 'motdepasse1')).accessToken, 'jwt');
+});
+
+test('telephone : E.164, +243 par defaut, saisies arbitraires refusees', () => {
+  for (const value of ['0812345678', '812345678', '243812345678', '00243812345678', '+243 812-345-678']) {
+    assert.equal(normalizePhone(value), '+243812345678', value);
+  }
+  assert.equal(normalizePhone('+250 788 123 456'), '+250788123456');
+  for (const value of ['', 'abc', '12', '0000000000', '0812345678abc', 'appelle 0812345678', '0812345678 ext 5',
+    '08123456789012', '+999812345678', '+243111111111', 'a@example.com']) {
+    assert.equal(normalizePhone(value), null, value);
+  }
 });
 
 test('transport SMTP : destinataire unique, TLS, aucun lien expose au client', async () => {
@@ -142,10 +188,25 @@ test('consommation du reset atomique et unique, meme pour deux appels concurrent
 
 test('bootstrap ne remplace pas le mot de passe et ne promeut pas un compte existant', async () => {
   const users = new UsersService({ save: () => assert.fail('aucune sauvegarde du compte existant') }, activity);
-  users.findByEmail = async () => ({ ...artist, role: 'admin' });
-  assert.equal((await users.ensureBootstrapAdmin(artist.email, 'configured-password')).role, 'admin');
-  users.findByEmail = async () => artist;
-  await assert.rejects(users.ensureBootstrapAdmin(artist.email, 'configured-password'), error => error.getStatus() === 409);
+  users.findByPhone = async () => ({ ...artist, role: 'admin' });
+  users.findByEmail = async () => null;
+  assert.equal((await users.ensureBootstrapAdmin({ phone: artist.phone }, 'configured-password')).role, 'admin');
+  users.findByPhone = async () => artist;
+  await assert.rejects(users.ensureBootstrapAdmin({ phone: artist.phone }, 'configured-password'), error => error.getStatus() === 409);
+});
+
+test('bootstrap ajoute le numero a un ancien admin ; mot de passe remplace sur demande explicite', async () => {
+  const users = new UsersService({ save: async user => user }, activity);
+  const legacy = () => ({ ...artist, role: 'admin', phone: null });
+  let admin = legacy();
+  users.findByPhone = async () => null;
+  users.findByEmail = async () => admin;
+  await users.ensureBootstrapAdmin({ phone: '0812345678', email: artist.email }, 'configured-password');
+  assert.equal(admin.phone, '+243812345678');
+  assert.equal(admin.passwordHash, artist.passwordHash);
+  admin = legacy();
+  await users.ensureBootstrapAdmin({ email: artist.email }, 'configured-password', undefined, true);
+  assert.ok(await bcrypt.compare('configured-password', admin.passwordHash));
 });
 
 test('configuration production : secret fort, HTTPS, aucun synchronize', () => {
@@ -188,7 +249,7 @@ test('DTO refuse les œuvres vides et les URLs dangereuses', async () => {
 });
 
 test('reference communautaire requise pour artiste, facultative pour visiteur', async () => {
-  const input = { fullName: 'Test', email: artist.email, password: 'safe-password' };
+  const input = { fullName: 'Test', phone: artist.phone, password: 'safe-password' };
   assert.ok((await validate(plainToInstance(CreateUserDto, { ...input, role: 'artist' }))).length > 0);
   assert.deepEqual(await validate(plainToInstance(CreateUserDto, { ...input, role: 'visitor' })), []);
 });
