@@ -20,6 +20,8 @@ import { clearSession, getToken, updateSessionUser } from '../../../lib/auth';
 import { formatPhone } from '../../../lib/phone';
 import { formatRelativeWhen } from '../../../lib/relativeTime';
 import LocalPhotoPicker from '../../../components/profile/LocalPhotoPicker';
+import PhoneCodeStep from '../../../components/profile/PhoneCodeStep';
+import { usePhoneCode } from '../../../components/profile/usePhoneCode';
 
 export default function AdminProfilPage() {
   const router = useRouter();
@@ -34,6 +36,7 @@ export default function AdminProfilPage() {
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const phoneCode = usePhoneCode('/users/me/phone-code');
   const [myActivity, setMyActivity] = useState<ActivityLog[]>([]);
 
   const applyProfile = useCallback((me: UserProfile) => {
@@ -88,8 +91,8 @@ export default function AdminProfilPage() {
     void load();
   }, [load]);
 
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault();
+  /** Execute une etape de l'enregistrement en gerant chargement et message d'erreur. */
+  async function run(step: (token: string) => Promise<void>) {
     const token = getToken();
     if (!token) return;
 
@@ -97,25 +100,40 @@ export default function AdminProfilPage() {
     setError('');
     setSuccess('');
     try {
-      const updated = await apiPatch<UserProfile>(
-        '/users/me',
-        {
-          fullName: fullName.trim(),
-          phone: phone.trim(),
-          email: email.trim(),
-          city: city.trim(),
-          bio: bio.trim(),
-          ...(password.trim() ? { password: password.trim() } : {}),
-        },
-        token,
-      );
-      applyProfile(updated);
-      setSuccess('Profil mis a jour.');
+      await step(token);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Enregistrement impossible');
     } finally {
       setSaving(false);
     }
+  }
+
+  async function save(token: string, code?: string) {
+    const updated = await apiPatch<UserProfile>(
+      '/users/me',
+      {
+        fullName: fullName.trim(),
+        phone: phone.trim(),
+        ...(code ? { code } : {}),
+        email: email.trim(),
+        city: city.trim(),
+        bio: bio.trim(),
+        ...(password.trim() ? { password: password.trim() } : {}),
+      },
+      token,
+    );
+    applyProfile(updated);
+    setSuccess('Profil mis a jour.');
+    phoneCode.done();
+  }
+
+  function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    const newPhone = phone.trim();
+    const changed = newPhone !== '' && newPhone !== formatPhone(profile?.phone);
+    void run(async (token) => {
+      if (!changed || !(await phoneCode.request(newPhone, token))) await save(token);
+    });
   }
 
   if (loading || !profile) {
@@ -156,84 +174,100 @@ export default function AdminProfilPage() {
             </div>
           </div>
 
-          <form onSubmit={handleSave} className="admin-form">
-            <div className="admin-profile-fields">
+          {phoneCode.pending ? (
+            <PhoneCodeStep
+              phone={phoneCode.pending.phone}
+              submitLabel="Confirmer mon numéro"
+              resendAt={phoneCode.pending.resendAt}
+              loading={saving}
+              error={error}
+              onSubmit={(code) => void run((token) => save(token, code))}
+              onResend={() => void run(async (token) => void (await phoneCode.resend(phone.trim(), token)))}
+              onBack={() => {
+                setError('');
+                phoneCode.back();
+              }}
+            />
+          ) : (
+            <form onSubmit={handleSave} className="admin-form">
+              <div className="admin-profile-fields">
+                <label className="admin-field">
+                  <span>Nom complet</span>
+                  <input
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    required
+                    minLength={2}
+                  />
+                </label>
+
+                <label className="admin-field">
+                  <span>Téléphone</span>
+                  <input
+                    type="tel"
+                    autoComplete="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    required={Boolean(profile.phone) || !profile.email}
+                    placeholder="Ex. 0812 345 678"
+                  />
+                </label>
+
+                <label className="admin-field">
+                  <span>Email (facultatif)</span>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </label>
+
+                <label className="admin-field">
+                  <span>Ville</span>
+                  <input
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    placeholder="Ex. Kinshasa"
+                  />
+                </label>
+
+                <LocalPhotoPicker userId={profile.id} name={profile.fullName} fallback={profile.avatarUrl} disabled={saving} />
+              </div>
+
               <label className="admin-field">
-                <span>Nom complet</span>
-                <input
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  required
-                  minLength={2}
+                <span>Bio</span>
+                <textarea
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  rows={3}
+                  placeholder="Courte présentation…"
                 />
               </label>
 
               <label className="admin-field">
-                <span>Téléphone</span>
+                <span>Nouveau mot de passe</span>
                 <input
-                  type="tel"
-                  autoComplete="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  required={Boolean(profile.phone) || !profile.email}
-                  placeholder="Ex. 0812 345 678"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  minLength={8}
+                  placeholder="Laisser vide pour ne pas changer"
                 />
               </label>
 
-              <label className="admin-field">
-                <span>Email (facultatif)</span>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </label>
+              {error && <p className="admin-error">{error}</p>}
+              {success && <p className="admin-success">{success}</p>}
 
-              <label className="admin-field">
-                <span>Ville</span>
-                <input
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="Ex. Kinshasa"
-                />
-              </label>
-
-              <LocalPhotoPicker userId={profile.id} name={profile.fullName} fallback={profile.avatarUrl} disabled={saving} />
-            </div>
-
-            <label className="admin-field">
-              <span>Bio</span>
-              <textarea
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                rows={3}
-                placeholder="Courte présentation…"
-              />
-            </label>
-
-            <label className="admin-field">
-              <span>Nouveau mot de passe</span>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                minLength={8}
-                placeholder="Laisser vide pour ne pas changer"
-              />
-            </label>
-
-            {error && <p className="admin-error">{error}</p>}
-            {success && <p className="admin-success">{success}</p>}
-
-            <div className="admin-actions">
-              <button type="submit" disabled={saving} className="admin-btn admin-btn-primary">
-                {saving ? 'Enregistrement…' : 'Enregistrer'}
-              </button>
-              <Link href="/" className="admin-btn">
-                Voir le site public
-              </Link>
-            </div>
-          </form>
+              <div className="admin-actions">
+                <button type="submit" disabled={saving} className="admin-btn admin-btn-primary">
+                  {saving ? 'Enregistrement…' : 'Enregistrer'}
+                </button>
+                <Link href="/" className="admin-btn">
+                  Voir le site public
+                </Link>
+              </div>
+            </form>
+          )}
         </section>
 
         <aside className="admin-profile-side">

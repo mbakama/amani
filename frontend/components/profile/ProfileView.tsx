@@ -9,6 +9,8 @@ import { apiPatch, type UserProfile, type Work } from '../../lib/api';
 import { formatPhone } from '../../lib/phone';
 import { getToken, updateSessionUser } from '../../lib/auth';
 import LocalPhotoPicker from './LocalPhotoPicker';
+import PhoneCodeStep from './PhoneCodeStep';
+import { usePhoneCode } from './usePhoneCode';
 
 export default function ProfileView({
   profile,
@@ -29,6 +31,7 @@ export default function ProfileView({
   const [bio, setBio] = useState(profile.bio || '');
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
+  const phoneCode = usePhoneCode('/users/me/phone-code');
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
 
@@ -85,8 +88,8 @@ export default function ProfileView({
     setPassword('');
   }
 
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault();
+  /** Execute une etape de l'enregistrement en gerant chargement et message d'erreur. */
+  async function run(step: (token: string) => Promise<void>) {
     const token = getToken();
     if (!token) return;
 
@@ -94,33 +97,48 @@ export default function ProfileView({
     setFormError('');
     setFormSuccess('');
     try {
-      const updated = await apiPatch<UserProfile>(
-        '/users/me',
-        {
-          fullName: fullName.trim(),
-          phone: phone.trim(),
-          email: email.trim(),
-          city: city.trim(),
-          bio: bio.trim(),
-          ...(password.trim() ? { password: password.trim() } : {}),
-        },
-        token,
-      );
-      updateSessionUser({
-        id: updated.id,
-        fullName: updated.fullName,
-        role: updated.role,
-        verificationStatus: updated.verificationStatus,
-      });
-      onProfileUpdate?.(updated);
-      setFormSuccess('Profil mis a jour.');
-      setPassword('');
-      setEditing(false);
+      await step(token);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Enregistrement impossible');
     } finally {
       setSaving(false);
     }
+  }
+
+  async function save(token: string, code?: string) {
+    const updated = await apiPatch<UserProfile>(
+      '/users/me',
+      {
+        fullName: fullName.trim(),
+        phone: phone.trim(),
+        ...(code ? { code } : {}),
+        email: email.trim(),
+        city: city.trim(),
+        bio: bio.trim(),
+        ...(password.trim() ? { password: password.trim() } : {}),
+      },
+      token,
+    );
+    updateSessionUser({
+      id: updated.id,
+      fullName: updated.fullName,
+      role: updated.role,
+      verificationStatus: updated.verificationStatus,
+    });
+    onProfileUpdate?.(updated);
+    setFormSuccess('Profil mis a jour.');
+    setPassword('');
+    setEditing(false);
+    phoneCode.done();
+  }
+
+  function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    const newPhone = phone.trim();
+    const changed = newPhone !== '' && newPhone !== formatPhone(profile?.phone);
+    void run(async (token) => {
+      if (!changed || !(await phoneCode.request(newPhone, token))) await save(token);
+    });
   }
 
   return (
@@ -204,7 +222,25 @@ export default function ProfileView({
           </div>
         )}
 
-        {isSelf && editing && (
+        {isSelf && editing && phoneCode.pending && (
+          <div className="profile-edit-form">
+            <PhoneCodeStep
+              phone={phoneCode.pending.phone}
+              submitLabel="Confirmer mon numéro"
+              resendAt={phoneCode.pending.resendAt}
+              loading={saving}
+              error={formError}
+              onSubmit={(code) => void run((token) => save(token, code))}
+              onResend={() => void run(async (token) => void (await phoneCode.resend(phone.trim(), token)))}
+              onBack={() => {
+                setFormError('');
+                phoneCode.back();
+              }}
+            />
+          </div>
+        )}
+
+        {isSelf && editing && !phoneCode.pending && (
           <form onSubmit={handleSave} className="profile-edit-form">
             <p className="profile-edit-title">Modifier le profil</p>
 
