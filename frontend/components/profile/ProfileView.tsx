@@ -6,6 +6,7 @@ import ArtistAvatar from '../ArtistAvatar';
 import { ArrowLeftIcon, PlusCircleIcon } from '../icons/MediaIcons';
 import WorkRow from '../WorkRow';
 import { apiPatch, type UserProfile, type Work } from '../../lib/api';
+import { formatPhone } from '../../lib/phone';
 import { getToken, updateSessionUser } from '../../lib/auth';
 
 export default function ProfileView({
@@ -21,6 +22,7 @@ export default function ProfileView({
 }) {
   const [editing, setEditing] = useState(false);
   const [fullName, setFullName] = useState(profile.fullName || '');
+  const [phone, setPhone] = useState(formatPhone(profile.phone));
   const [email, setEmail] = useState(profile.email || '');
   const [city, setCity] = useState(profile.city || '');
   const [bio, setBio] = useState(profile.bio || '');
@@ -33,6 +35,7 @@ export default function ProfileView({
   useEffect(() => {
     if (editing) return;
     setFullName(profile.fullName || '');
+    setPhone(formatPhone(profile.phone));
     setEmail(profile.email || '');
     setCity(profile.city || '');
     setBio(profile.bio || '');
@@ -66,6 +69,7 @@ export default function ProfileView({
 
   function openEdit() {
     setFullName(profile.fullName || '');
+    setPhone(formatPhone(profile.phone));
     setEmail(profile.email || '');
     setCity(profile.city || '');
     setBio(profile.bio || '');
@@ -96,6 +100,7 @@ export default function ProfileView({
         '/users/me',
         {
           fullName: fullName.trim(),
+          phone: phone.trim(),
           email: email.trim(),
           city: city.trim(),
           bio: bio.trim(),
@@ -169,8 +174,8 @@ export default function ProfileView({
             <span className="profile-role-badge">{roleLabel}</span>
             {profile.city ? <span className="profile-city">{profile.city}</span> : null}
           </div>
-          {isSelf && profile.email ? (
-            <p className="profile-email">{profile.email}</p>
+          {isSelf && (profile.phone || profile.email) ? (
+            <p className="profile-email">{formatPhone(profile.phone) || profile.email}</p>
           ) : null}
 
           {profile.bio?.trim() ? (
@@ -218,13 +223,25 @@ export default function ProfileView({
             </label>
 
             <label className="publish-field">
-              <span className="publish-field-label">Email</span>
+              <span className="publish-field-label">Téléphone (sert à te connecter)</span>
+              <input
+                className="publish-input"
+                type="tel"
+                autoComplete="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                required={!profile.email}
+                placeholder="Ex. 0812 345 678"
+              />
+            </label>
+
+            <label className="publish-field">
+              <span className="publish-field-label">Email (facultatif)</span>
               <input
                 className="publish-input"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                required
               />
             </label>
 

@@ -1,8 +1,12 @@
 import { IsEmail, IsString, MinLength, IsOptional, IsIn } from 'class-validator';
 
 export class CreateUserDto {
+  @IsString()
+  phone: string;
+
+  @IsOptional()
   @IsEmail()
-  email: string;
+  email?: string;
 
   @IsString()
   @MinLength(8)

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, MoreThan, Repository } from 'typeorm';
 import { ActivityLog, ActivityType } from './entities/activity-log.entity';
 import { User } from '../users/entities/user.entity';
 
@@ -75,6 +75,13 @@ export class ActivityService {
       meta: input.meta ?? null,
     });
     return this.activityRepo.save(row);
+  }
+
+  /** Evite de remplir le journal avec la meme action repetee. */
+  hasSince(type: ActivityType, subjectUserId: string, since: Date): Promise<boolean> {
+    return this.activityRepo.exists({
+      where: { type, subjectUserId, createdAt: MoreThan(since) },
+    });
   }
 
   async findRecent(limit = 20): Promise<ActivityLogDto[]> {

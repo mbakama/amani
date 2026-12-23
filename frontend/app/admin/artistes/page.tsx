@@ -31,6 +31,7 @@ import {
   type VerificationStatus,
 } from '../../../lib/api';
 import { getToken } from '../../../lib/auth';
+import { formatPhone, phoneMatches } from '../../../lib/phone';
 import { formatRelativeWhen } from '../../../lib/relativeTime';
 
 type StatusFilter = 'all' | VerificationStatus;
@@ -176,7 +177,8 @@ export default function AdminArtistesPage() {
       if (!q) return true;
       return (
         a.fullName.toLowerCase().includes(q) ||
-        a.email.toLowerCase().includes(q) ||
+        phoneMatches(a.phone, q) ||
+        (a.email || '').toLowerCase().includes(q) ||
         (a.city || '').toLowerCase().includes(q) ||
         (a.verificationReference || '').toLowerCase().includes(q)
       );
@@ -315,7 +317,7 @@ export default function AdminArtistesPage() {
           <Search size={15} aria-hidden />
           <input
             type="search"
-            placeholder="Rechercher par nom ou email…"
+            placeholder="Rechercher par nom ou téléphone…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -405,11 +407,11 @@ export default function AdminArtistesPage() {
                         </td>
                         <td>
                           <a
-                            href={`mailto:${artist.email}`}
+                            href={artist.phone ? `tel:${artist.phone}` : `mailto:${artist.email}`}
                             className="admin-cell-link"
-                            title={artist.email}
+                            title={artist.email || undefined}
                           >
-                            {artist.email}
+                            {formatPhone(artist.phone) || artist.email}
                           </a>
                         </td>
                         <td>

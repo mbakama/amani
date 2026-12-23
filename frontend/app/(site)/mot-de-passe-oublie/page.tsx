@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import IdentifierField from '@/components/profile/IdentifierField';
 import { apiPost } from '@/lib/api';
 import { getToken } from '@/lib/auth';
 
@@ -12,10 +13,9 @@ const AUTH_IMAGE =
 export default function ForgotPasswordPage() {
   const router = useRouter();
   const [ready, setReady] = useState(false);
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
   const [message, setMessage] = useState('');
-  const [resetHref, setResetHref] = useState('');
 
   useEffect(() => {
     if (getToken()) {
@@ -29,31 +29,12 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     setStatus('loading');
     setMessage('');
-    setResetHref('');
     try {
-      const res = await apiPost<{
-        message: string;
-        resetToken?: string;
-        resetUrl?: string;
-        googleOnly?: boolean;
-      }>('/auth/forgot-password', { email: email.trim() });
-
-      if (res.googleOnly) {
-        setStatus('error');
-        setMessage(res.message);
-        return;
-      }
-
-      if (res.resetToken) {
-        const localHref = `/reinitialiser-mot-de-passe?token=${encodeURIComponent(res.resetToken)}`;
-        setResetHref(localHref);
-        setStatus('done');
-        setMessage(res.message);
-        return;
-      }
-
+      const res = await apiPost<{ message: string }>('/auth/forgot-password', {
+        identifier: identifier.trim(),
+      });
       setStatus('done');
-      setMessage(res.message || 'Si un compte existe, un lien de réinitialisation a été préparé.');
+      setMessage(res.message);
     } catch (err) {
       setStatus('error');
       setMessage(err instanceof Error ? err.message : 'Une erreur est survenue');
@@ -98,71 +79,31 @@ export default function ForgotPasswordPage() {
               Réinitialiser
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-[var(--amani-forest)]/80">
-              Indique l&apos;email de ton compte. Un lien avec token sera affiché pour
-              modifier le mot de passe (pas d&apos;email envoyé pour le moment).
+              Indique le numéro de ton compte. L&apos;administrateur Amani t&apos;enverra un lien valable
+              1 h pour choisir un nouveau mot de passe.
             </p>
 
-            {status === 'done' && resetHref ? (
-              <div className="mt-5 rounded-xl border border-[var(--amani-forest)]/15 bg-[rgba(30,77,61,0.06)] px-4 py-4">
-                <p className="text-sm text-[var(--amani-ink)]">{message}</p>
-                <Link
-                  href={resetHref}
-                  className="profile-btn-primary mt-4 inline-flex items-center justify-center text-center"
+            <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3">
+              <IdentifierField value={identifier} onChange={setIdentifier} />
+
+              <button
+                type="submit"
+                disabled={status === 'loading'}
+                className="profile-btn-primary mt-1"
+              >
+                {status === 'loading' ? 'Patientez…' : 'Demander un lien'}
+              </button>
+
+              {message && (
+                <p
+                  className={`text-center text-xs ${
+                    status === 'error' ? 'text-[#a32d2d]' : 'text-[var(--amani-forest)]'
+                  }`}
                 >
-                  Ouvrir le lien de validation
-                </Link>
-                <p className="mt-3 break-all text-[11px] leading-relaxed text-[var(--amani-forest)]/70">
-                  {typeof window !== 'undefined'
-                    ? `${window.location.origin}${resetHref}`
-                    : resetHref}
+                  {message}
                 </p>
-                <button
-                  type="button"
-                  className="mt-3 text-[11px] font-medium text-[var(--amani-bronze)] hover:underline"
-                  onClick={() => {
-                    setStatus('idle');
-                    setResetHref('');
-                    setMessage('');
-                  }}
-                >
-                  Utiliser un autre email
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3">
-                <label className="block">
-                  <span className="mb-1.5 block text-[11px] tracking-wide text-[var(--amani-forest)]">
-                    Email
-                  </span>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="toi@email.com"
-                    required
-                    className="profile-input"
-                  />
-                </label>
-
-                <button
-                  type="submit"
-                  disabled={status === 'loading'}
-                  className="profile-btn-primary mt-1"
-                >
-                  {status === 'loading' ? 'Patientez…' : 'Générer le lien'}
-                </button>
-
-                {message && (
-                  <p
-                    className={`text-center text-xs ${
-                      status === 'error' ? 'text-[#a32d2d]' : 'text-[var(--amani-forest)]'
-                    }`}
-                  >
-                    {message}
-                  </p>
-                )}
-              </form>
-            )}
+              )}
+            </form>
 
             <p className="mt-5 text-center text-xs text-[var(--amani-forest)]/75">
               <Link

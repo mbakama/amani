@@ -6,7 +6,13 @@ export class UpdateProfileDto {
   @MinLength(2)
   fullName?: string;
 
+  // Vide = retirer (refuse s'il ne reste aucun identifiant)
   @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== '' && v != null)
   @IsEmail()
   email?: string;
 

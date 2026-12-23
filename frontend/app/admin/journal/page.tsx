@@ -42,6 +42,8 @@ const TYPE_LABEL: Record<ActivityType, string> = {
   work_unfeatured: 'Retrait avant',
   work_removed: 'Retrait œuvre',
   work_restored: 'Restauration',
+  password_reset_requested: 'Mot de passe oublié',
+  password_reset_link: 'Lien mot de passe',
 };
 
 type Tone = 'up' | 'ok' | 'edit' | 'warn' | 'pending';
@@ -57,6 +59,8 @@ const TYPE_TONE: Record<ActivityType, Tone> = {
   work_unfeatured: 'edit',
   work_removed: 'warn',
   work_restored: 'ok',
+  password_reset_requested: 'pending',
+  password_reset_link: 'edit',
 };
 
 function formatDateTime(value?: string) {
@@ -240,6 +244,8 @@ export default function AdminJournalPage() {
           <option value="work_featured">Type : Mise en avant</option>
           <option value="work_removed">Type : Retrait œuvre</option>
           <option value="work_restored">Type : Restauration</option>
+          <option value="password_reset_requested">Type : Mot de passe oublié</option>
+          <option value="password_reset_link">Type : Lien mot de passe</option>
         </select>
         <button type="button" className="admin-btn admin-btn-sm admin-pubs-reset" onClick={resetFilters}>
           <FilterSlash size={14} />

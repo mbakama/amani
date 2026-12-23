@@ -11,6 +11,8 @@ export enum ActivityType {
   WORK_UNFEATURED = 'work_unfeatured',
   WORK_REMOVED = 'work_removed',
   WORK_RESTORED = 'work_restored',
+  PASSWORD_RESET_REQUESTED = 'password_reset_requested',
+  PASSWORD_RESET_LINK = 'password_reset_link',
 }
 
 @Entity('activity_logs')
